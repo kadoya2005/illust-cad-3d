@@ -222,6 +222,58 @@
       return a.nodes.length === 8 && a.closed && near(a.nodes[0].x, 15) && near(a.nodes[0].y, 20) && near(a.nodes[2].x, 50) && near(a.nodes[2].y, 25)
         && near(b.nodes[0].x, 15) && near(b.nodes[2].y, 25) && c.nodes.length === 4;
     }],
+    ['寸法：アンカーを前に足しても、同じアンカーに付いたまま（目印で探す）', () => {
+      useDoc([sq('a', 0, 0, 30, 20)]);
+      doc.layers.push({ id: 'D', name: '図面', color: '#e0559a', visible: true, locked: false, drawing: true, items: [], dims: [] });
+      const d = { id: 'd1', dir: 'h', off: -10, a: P(30, 0), b: P(30, 20), ra: stampRef({ k: 'node', id: 'a', s: 0, i: 1 }), rb: stampRef({ k: 'node', id: 'a', s: 0, i: 2 }) };
+      d.dir = 'v';
+      doc.layers[1].dims.push(d);
+      const v1 = dimGeom(d).len;
+      insertNode(F('a'), 0, 0, 0.5);   // 1 番目より前にアンカーを足す（番号がずれる）
+      const g = dimGeom(d);
+      return near(v1, 20) && g.ok && near(g.len, 20) && near(g.a.x, 30) && near(g.a.y, 0);
+    }],
+    ['曲線の長さ：円（半径 10）の周は 62.83、直線は正確', () => {
+      const c = CurveLen.subLength(ellipseSub(0, 0, 10, 10)), r = CurveLen.subLength(sq('x', 0, 0, 30, 20).subs[0]);
+      return near(c, 2 * Math.PI * 10, 0.03) && near(r, 100, 1e-9);
+    }],
+    ['曲線の長さの寸法：区間・全体、アンカーを足しても同じ区間、消すと「?」', () => {
+      useDoc([sq('a', 0, 0, 30, 20)]);
+      doc.layers.push({ id: 'D', name: '図面', color: '#e0559a', visible: true, locked: false, drawing: true, items: [], dims: [] });
+      const d = { id: 'L1', type: 'len', ra: stampRef({ k: 'node', id: 'a', s: 0, i: 0 }), rb: stampRef({ k: 'node', id: 'a', s: 0, i: 2 }), off: 3 };
+      const w = { id: 'L2', type: 'len', whole: true, ra: stampRef({ k: 'node', id: 'a', s: 0, i: 0 }), off: 0 };
+      const back = { ...d, ra: d.rb, rb: d.ra };
+      doc.layers[1].dims.push(d, w);
+      const v1 = lenGeom(d).len, vw = lenGeom(w).len, vb = lenGeom(back).len;
+      insertNode(F('a'), 0, 0, 0.5);
+      const v2 = lenGeom(d).len;
+      F('a').subs[0].nodes[3].x = 40; F('a').subs[0].nodes[3].hout = null;   // 右下の角（足したので 3 番目）を右へ
+      const v3 = lenGeom(d).len;
+      removeAnchorKeepShape(F('a'), 0, 3);
+      return near(v1, 50) && near(vw, 100) && near(vb, 50) && near(v2, 50) && v3 > 50 && !lenGeom(d).ok;
+    }],
+    ['曲線のいちばん外側：円の右端に付けた寸法は、円を動かしても右端を追う', () => {
+      useDoc([{ ...sq('c', 0, 0), subs: [ellipseSub(50, 50, 10, 10)] }]);
+      const sb = F('c').subs[0];
+      let ref = null;
+      for (let i = 0; i < CurveLen.segCount(sb) && !ref; i++) for (const e of CurveLen.extrema(CurveLen.seg(sb, i))) if (e.ax === 'x' && e.sd === 'max') ref = { k: 'ext', id: 'c', s: 0, i, ax: 'x', sd: 'max' };
+      // 楕円のアンカーは上下左右なので、真ん中に出っぱりはない → 回して斜めにすると出る
+      const rot = rotateFn(P(50, 50), 0.4);
+      mapItem(F('c'), rot);
+      for (let i = 0; i < CurveLen.segCount(sb) && !ref; i++) for (const e of CurveLen.extrema(CurveLen.seg(sb, i))) if (e.ax === 'x' && e.sd === 'max') ref = { k: 'ext', id: 'c', s: 0, i, ax: 'x', sd: 'max' };
+      stampRef(ref);
+      const p1 = refPoint(ref, null);
+      mapItem(F('c'), (q) => P(q.x + 5, q.y));
+      const p2 = refPoint(ref, p1);
+      return !!ref && near(p1.x, 60, 0.02) && near(p2.x, 65, 0.02) && near(p2.y, p1.y, 1e-6);
+    }],
+    ['R・φ：角丸の角は R5、円は φ20、楕円は円弧ではない', () => {
+      const rr = roundRectFit(0, 0, 40, 30, 5), c = ellipseSub(0, 0, 10, 10), e = ellipseSub(0, 0, 10, 6);
+      let r5 = null;
+      for (let i = 0; i < CurveLen.segCount(rr); i++) { const f = CurveLen.arcFit(CurveLen.seg(rr, i)); if (f) { r5 = f; break; } }
+      const ci = CurveLen.circleOf(c);
+      return !!r5 && near(r5.r, 5, 0.01) && !!ci && near(ci.r * 2, 20, 0.02) && !CurveLen.circleOf(e) && !CurveLen.arcFit(CurveLen.seg(e, 0));
+    }],
   ];
 
   function run() {

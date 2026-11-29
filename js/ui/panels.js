@@ -287,6 +287,11 @@ const TOOL_GROUPS = {
     ['rect', '<svg viewBox="0 0 20 20"><rect x="3.5" y="5" width="13" height="10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'],
     ['roundRect', '<svg viewBox="0 0 20 20"><rect x="3.5" y="5" width="13" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'],
   ],
+  dim: [
+    ['dim', '<svg viewBox="0 0 20 20"><path d="M3 5v10M17 5v10" stroke="currentColor" stroke-width="1.2"/><path d="M3 12h14" stroke="currentColor" stroke-width="1.2"/><path d="M3 12l3-1.6v3.2zM17 12l-3-1.6v3.2z" fill="currentColor"/><path d="M8 8.5h4" stroke="currentColor" stroke-width="1.4"/></svg>'],
+    ['dimLen', '<svg viewBox="0 0 20 20"><path d="M3 15C5 6 15 6 17 15" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M6.5 6.2q3.5-2.6 7 0" fill="none" stroke="currentColor" stroke-width="1.2"/></svg>'],
+    ['dimRad', '<svg viewBox="0 0 20 20"><circle cx="10" cy="10" r="6.5" fill="none" stroke="currentColor" stroke-width="1.4"/><path d="M10 10L15 5.5" stroke="currentColor" stroke-width="1.2"/><path d="M15.4 5.1l-3.4.9 2.2 2.3z" fill="currentColor"/><circle cx="10" cy="10" r="1" fill="currentColor"/></svg>'],
+  ],
 };
 function setGroupSlot(b, t) {
   const g = TOOL_GROUPS[b.dataset.group], ent = g && g.find(([id]) => id === t);

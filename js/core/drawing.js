@@ -108,11 +108,30 @@ function modelEdges() {
   SHEET_CACHE = { sig, edges: out, range, anchors };
   return SHEET_CACHE;
 }
-// アンカー { id, s, i, z } の 3D の点。z：0＝押し出しの下、1＝上、null＝平らな面
+// アンカーの参照 { id, s, i, n? }：n（アンカーの目印 nid）があればそれで探す。アンカーを足し引きしても同じアンカーのまま
+//   n がない古い寸法は、番号 s, i で探す
+function findNodeRef(ref, it) {
+  if (!it) { const f = findItem(ref.id); it = f && f.item; }
+  if (!it || isGroup(it)) return null;
+  if (ref.n) { const f = CurveLen.findNode(it, ref.n); return f ? { it, s: f.s, i: f.i, n: it.subs[f.s].nodes[f.i] } : null; }
+  const sb = it.subs[ref.s], n = sb && sb.nodes[ref.i];
+  return n ? { it, s: ref.s, i: ref.i, n } : null;
+}
+const nodeNid = (n) => n.nid || (n.nid = uid());
+// 寸法を置くときに、参照するアンカーへ目印を付けて、参照にも書いておく
+function stampRef(ref) {
+  if (!ref) return ref;
+  const one = (r) => { const f = findNodeRef(r); if (f) { r.n = nodeNid(f.n); r.s = f.s; r.i = f.i; } };
+  if (ref.k === 'node' || ref.k === 'ext' || ref.k === 'seg') one(ref);
+  else if (ref.k === 'view' && ref.an) one(ref.an);
+  return ref;
+}
+// アンカー { id, s, i, n?, z } の 3D の点。z：0＝押し出しの下、1＝上、null＝平らな面
 function anchorWorld(a, it) {
-  it = it || (findItem(a.id) || {}).item;
-  const n = it && !isGroup(it) && it.subs[a.s] && it.subs[a.s].nodes[a.i];
-  if (!n) return null;
+  const f = findNodeRef(a, it);
+  if (!f) return null;
+  it = f.it;
+  const n = f.n;
   if (a.z == null) { if (extrudeOf(it)) return null; const w = toWorld(planeOf(it), n); return [w.x, w.y, w.z]; }
   const x = extrudeOf(it);
   if (!x) return null;
@@ -220,9 +239,21 @@ function zoomToDocRect(b) {
 function refPoint(ref, fallback) {
   if (!ref) return fallback;
   if (ref.k === 'node') {
-    const f = findItem(ref.id), sb = f && !isGroup(f.item) && f.item.subs[ref.s], n = sb && sb.nodes[ref.i];
-    if (!n || !onTop(f.item)) return null;
-    return P(n.x, n.y);
+    const f = findNodeRef(ref);
+    if (!f || !onTop(f.it)) return null;
+    return P(f.n.x, f.n.y);
+  }
+  // 曲線のいちばん外側の点：その区間（アンカー n から次のアンカーまで）の中で、同じ向きの出っぱりを探し直す
+  if (ref.k === 'ext') {
+    const f = findNodeRef(ref);
+    if (!f || !onTop(f.it)) return null;
+    const sb = f.it.subs[f.s];
+    if (f.i >= CurveLen.segCount(sb)) return null;
+    const es = CurveLen.extrema(CurveLen.seg(sb, f.i)).filter((e) => e.ax === ref.ax && e.sd === ref.sd);
+    if (!es.length) return null;
+    const fb = fallback || es[0].p;
+    es.sort((a, b) => vdist(a.p, fb) - vdist(b.p, fb));
+    return P(es[0].p.x, es[0].p.y);
   }
   if (ref.k === 'view') {
     const lay = sheetVisible() && sheetLayout();
@@ -254,6 +285,8 @@ function dimGeom(d) {
 const fmtDim = (v) => String(Math.round(v * 100) / 100);
 // 寸法 1 つの SVG（文書の座標＝mm）
 function dimSvg(d, col) {
+  if (d.type === 'len') return lenSvg(d, col);
+  if (d.type === 'rad') return radSvg(d, col);
   const g = dimGeom(d), c = col || (g.ok ? DIM.color : '#e23');
   const { a, b, p1, p2 } = g;
   const sw = DIM.sw;
@@ -294,6 +327,7 @@ function hitDim(p) {
   for (const L of [...doc.layers].reverse()) {
     if (!L.visible || !L.drawing || !L.dims || L.locked) continue;
     for (const d of [...L.dims].reverse()) {
+      if (d.type === 'len' || d.type === 'rad') { if (curveDimHit(d, p, T)) return { d, L }; continue; }
       const g = dimGeom(d), m = P((g.p1.x + g.p2.x) / 2, (g.p1.y + g.p2.y) / 2);
       if (segDist(p, g.p1, g.p2) <= T || vdist(p, m) <= DIM.text * 1.5 + T) return { d, L };
     }
@@ -321,4 +355,113 @@ function deleteSelectedDims() {
   S.selDims.clear();
   render(); commit();
   return true;
+}
+
+// ================= 曲線の寸法 =================
+// 曲線の長さ { type:'len', ra（はじめのアンカー）, rb（おわりのアンカー）| whole（パス全体）, off（数字の位置：区間の真ん中から法線の向き）, at, val }
+//   ra → rb へ、アンカーの並びの前へ進む向きに測る。at・val は参照が切れたときに出す、前の位置と数値
+function lenGeom(d) {
+  const A = findNodeRef(d.ra);
+  if (!A || !onTop(A.it)) return { ok: false };
+  const sb = A.it.subs[A.s];
+  let segs;
+  if (d.whole) {
+    segs = [...Array(CurveLen.segCount(sb)).keys()];
+  } else {
+    const B = findNodeRef(d.rb);
+    if (!B || B.it !== A.it || B.s !== A.s || (B.i === A.i && !sb.closed)) return { ok: false };
+    segs = CurveLen.range(sb, A.i, B.i);
+  }
+  if (!segs.length) return { ok: false };
+  const len = CurveLen.rangeLength(sb, segs), mid = CurveLen.pointAt(sb, segs, len / 2);
+  const nrm = P(-mid.tan.y, mid.tan.x), lab = vadd(mid.p, vmul(nrm, d.off || 0));
+  return { ok: true, sb, segs, len, mid: mid.p, nrm, lab, closedLoop: sb.closed && (d.whole || segs.length === CurveLen.segCount(sb)) };
+}
+// R・φ { type:'rad', ra（円弧の区間のはじめのアンカー）, dia（直径で出す）, ang（数字の向き）, ext（円の外へ出す長さ）, at, val }
+function radGeom(d) {
+  const A = findNodeRef(d.ra);
+  if (!A || !onTop(A.it)) return { ok: false };
+  const sb = A.it.subs[A.s];
+  if (A.i >= CurveLen.segCount(sb)) return { ok: false };
+  const f = d.dia ? CurveLen.circleOf(sb) : CurveLen.arcFit(CurveLen.seg(sb, A.i));
+  if (!f) return { ok: false };
+  const u = P(Math.cos(d.ang || 0), Math.sin(d.ang || 0)), c = P(f.c.x, f.c.y);
+  const on = vadd(c, vmul(u, f.r)), lab = vadd(c, vmul(u, f.r + (d.ext || 0)));
+  return { ok: true, c, r: f.r, u, on, lab, len: d.dia ? f.r * 2 : f.r };
+}
+const curveDimText = (d, v, ok) => (d.type === 'len' ? '⌒' : d.dia ? 'φ' : 'R') + (ok ? fmtDim(v) : (d.val != null ? fmtDim(d.val) : '') + ' ?');
+// 矢印（先 tip、向き dir の単位ベクトルの反対側に広がる）
+function dimArrow(tip, dir, c) {
+  const n = P(-dir.y, dir.x), b = vadd(tip, vmul(dir, -DIM.arrow));
+  const l1 = vadd(b, vmul(n, DIM.arrowW)), l2 = vadd(b, vmul(n, -DIM.arrowW));
+  return `<path d="M${tip.x} ${tip.y}L${l1.x} ${l1.y}L${l2.x} ${l2.y}Z" fill="${c}"/>`;
+}
+const dimLabel = (p, txt, c, anchor = 'middle') => `<text x="${p.x}" y="${p.y + DIM.text * 0.35}" font-size="${DIM.text}" fill="${c}" text-anchor="${anchor}">${txt}</text>`;
+function lenSvg(d, col) {
+  const g = lenGeom(d), c = col || (g.ok ? DIM.color : '#e23'), sw = DIM.sw;
+  if (!g.ok) return d.at ? `<g data-dim="${d.id}" pointer-events="none">${dimLabel(d.at, curveDimText(d, 0, false), c)}</g>` : '';
+  let h = '';
+  // 測る区間：曲線に重ねて少し太く、両端に短い線
+  const pts = CurveLen.polyline(g.sb, g.segs);
+  h += `<polyline points="${pts.map((q) => `${r3(q.x)},${r3(q.y)}`).join(' ')}" fill="none" stroke="${c}" stroke-width="${sw * 2.4}" stroke-opacity="0.45" stroke-linejoin="round"/>`;
+  if (!g.closedLoop) {
+    for (const [k, L] of [[0, 0], [1, g.len]]) {
+      const e = CurveLen.pointAt(g.sb, g.segs, L), n = P(-e.tan.y, e.tan.x);
+      const a = vadd(e.p, vmul(n, 1.5)), b = vadd(e.p, vmul(n, -1.5));
+      h += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="${c}" stroke-width="${sw * 2}"/>`;
+    }
+  }
+  // 引き出し線と数字
+  if (vdist(g.lab, g.mid) > DIM.text) {
+    const e = vadd(g.lab, vmul(vsub(g.mid, g.lab), DIM.text * 0.7 / vdist(g.lab, g.mid)));
+    h += `<line x1="${g.mid.x}" y1="${g.mid.y}" x2="${e.x}" y2="${e.y}" stroke="${c}" stroke-width="${sw}"/><circle cx="${g.mid.x}" cy="${g.mid.y}" r="0.5" fill="${c}"/>`;
+  }
+  h += dimLabel(g.lab, curveDimText(d, g.len, true), c);
+  return `<g data-dim="${d.id}" pointer-events="none">${h}</g>`;
+}
+function radSvg(d, col) {
+  const g = radGeom(d), c = col || (g.ok ? DIM.color : '#e23'), sw = DIM.sw;
+  if (!g.ok) return d.at ? `<g data-dim="${d.id}" pointer-events="none">${dimLabel(d.at, curveDimText(d, 0, false), c)}</g>` : '';
+  let h = '';
+  const out = (d.ext || 0) >= 0;
+  // R：中心から円まで（外に出すときはその先まで）。φ：反対側の円から通して引く
+  const s = d.dia ? vadd(g.c, vmul(g.u, -g.r)) : g.c;
+  const e = out ? g.lab : g.on;
+  h += `<line x1="${s.x}" y1="${s.y}" x2="${e.x}" y2="${e.y}" stroke="${c}" stroke-width="${sw}"/>`;
+  h += dimArrow(g.on, g.u, c);
+  if (d.dia) h += dimArrow(s, vmul(g.u, -1), c);
+  else h += `<circle cx="${g.c.x}" cy="${g.c.y}" r="0.4" fill="${c}"/>`;
+  // 数字：線の先（左向きなら右寄せ）
+  const left = g.u.x < -0.2, tp = vadd(g.lab, vmul(g.u, out ? 1 : 0));
+  h += dimLabel(P(tp.x + (out ? (left ? -0.6 : 0.6) : 0), tp.y - (out ? 0 : DIM.text * 0.6)), curveDimText(d, g.len, true), c, out ? (left ? 'end' : 'start') : 'middle');
+  return `<g data-dim="${d.id}" pointer-events="none">${h}</g>`;
+}
+// 当たり判定：数字のまわりと引き出し線（曲線の上は、パスを選べるように当たりにしない）
+function curveDimHit(d, p, T) {
+  const near = (q) => q && Math.abs(p.x - q.x) <= DIM.text * 2.2 + T && Math.abs(p.y - q.y) <= DIM.text * 0.8 + T;
+  if (d.type === 'len') {
+    const g = lenGeom(d);
+    if (!g.ok) return near(d.at);
+    return near(g.lab) || (vdist(g.lab, g.mid) > DIM.text && segDist(p, g.mid, g.lab) <= T);
+  }
+  const g = radGeom(d);
+  if (!g.ok) return near(d.at);
+  const s = d.dia ? vadd(g.c, vmul(g.u, -g.r)) : g.c;
+  return near(vadd(g.lab, vmul(g.u, DIM.text))) || segDist(p, s, (d.ext || 0) >= 0 ? g.lab : g.on) <= T;
+}
+// 数字を動かす（選択ツールのドラッグ）。参照が切れているときは動かさない
+function moveCurveDim(d, p) {
+  if (d.type === 'len') {
+    const g = lenGeom(d);
+    if (!g.ok) return;
+    { const w = vsub(p, g.mid); d.off = w.x * g.nrm.x + w.y * g.nrm.y; }
+    d.at = lenGeom(d).lab; d.val = g.len;
+  } else {
+    const g = radGeom(d);
+    if (!g.ok) return;
+    const v = vsub(p, g.c), l = vlen(v);
+    if (l < 1e-6) return;
+    d.ang = Math.atan2(v.y, v.x); d.ext = l - g.r;
+    d.at = radGeom(d).lab; d.val = g.len;
+  }
 }

@@ -128,8 +128,8 @@ function shapeDialog(kind, p, alt) {
 function setTool(t) {
   if (!TOOLS_META[t]) return;
   if (S.drawing && t !== 'pen' && t !== 'hand' && t !== 'zoom') endDrawing();
+  if (t !== S.tool) S.dimDraft = null;
   S.tool = t;
-  if (t !== 'dim') S.dimDraft = null;
   if (SEL_TOOLS.has(t)) S.lastSelTool = t;
   if (!XF_TOOLS.has(t)) S.xfOrigin = null;
   S.hover = null; S.penHint = ''; S.snapViz = null;
