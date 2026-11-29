@@ -117,6 +117,10 @@ function updateUI() {
   }
   $('btnExtrude').disabled = !prof.length;
   $('btnUnextrude').disabled = !exs.some(Boolean) && !prof.some((it) => it.rev);
+  // 面の厚み：選んだ面の値（ばらばらなら空欄）
+  const sfs = selectedSurfaces(), sts = sfs.map((it) => (it.thick ? it.thick.t : 0)), st = $('inSurfT');
+  st.disabled = !sfs.length;
+  if (document.activeElement !== st) st.value = sts.length && sts.every((v) => v === sts[0]) && sts[0] > 0 ? r2(sts[0]) : '';
   // 回転体：選んだものの角度（ばらばらなら空欄）
   const rvs = prof.filter((it) => it.rev).map((it) => it.rev.ang || REV_DEFAULT_ANG), ra = $('inRevAng');
   ra.disabled = !prof.length; $('btnRevolve').disabled = !prof.length;
@@ -286,6 +290,7 @@ $('btnToPlate').addEventListener('click', convertToPlates);
 $('btnUnfoldAll').addEventListener('click', unfoldAll);
 $('btnPlanFolded').addEventListener('click', togglePlanFolded);
 $('btnUnextrude').addEventListener('click', removeExtrude);
+$('inSurfT').addEventListener('change', () => { const v = parseFloat($('inSurfT').value); setSurfaceThickness(v > 0 ? v : 0); });
 $('btnRevolve').addEventListener('click', () => setRevolve(parseFloat($('inRevAng').value)));
 $('inRevAng').addEventListener('change', () => { const v = parseFloat($('inRevAng').value); if (v > 0) setRevolve(v); else updateUI(); });
 for (const [id, prop] of [['inBW', 'width'], ['inBH', 'height']]) {
@@ -382,7 +387,7 @@ $('alignTo').addEventListener('change', (e) => {
 $('btnOffset').addEventListener('click', openOffsetDialog);
 
 const COMMANDS = {
-  new: newDocument, open: openFile, save: () => save(false), saveAs: () => save(true), exportSvg: exportSvgFile, exportStl: exportStlFile,
+  new: newDocument, open: openFile, save: () => save(false), saveAs: () => save(true), exportSvg: exportSvgFile, exportStl: exportStlFile, ai: openAiDialog,
   undo, redo, outline: toggleOutline, fit: fitView, help: () => toggleHelp(true), prefs: openPrefs,
 };
 document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => COMMANDS[b.dataset.cmd]()));

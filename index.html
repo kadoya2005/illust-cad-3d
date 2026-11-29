@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>イラレCAD</title>
-<link rel="stylesheet" href="style.css?v=60">
+<link rel="stylesheet" href="style.css?v=68">
 </head>
 <body>
 <header id="topbar">
@@ -15,6 +15,7 @@
     <button data-cmd="save" title="Ctrl+S">保存</button>
     <button data-cmd="saveAs" title="Ctrl+Shift+S">別名で保存</button>
     <button data-cmd="exportSvg" title="Ctrl+Alt+E　イラレで開ける SVG にする">SVG書き出し</button>
+    <button data-cmd="ai" title="AI とやりとりする：図面を AI に渡す・AI が直した図面を受け取る">AI</button>
     <button data-cmd="exportStl" title="3D プリンター用（単位 mm）。選んだ立体だけ、選んでいなければ全部">STL書き出し</button>
     <span class="sep"></span>
     <div class="mwrap"><button data-menu="object">オブジェクト ▾</button><div class="dropdown" id="menu-object" hidden></div></div>
@@ -114,6 +115,7 @@
       <button id="btnUnextrude" title="押し出し・回転体をやめて、平らなパスに戻す">解除</button>
     </div>
     <div class="grid2 ex3d">
+      <label title="線を引き上げた面・線の回転体の厚み（mm）。正面図・側面図で面をダブルクリックして、緑の矢印を引いても付けられる（Alt で両側）">面の厚み</label><input type="number" id="inSurfT" step="any" min="0" placeholder="なし">
       <label title="回転体：断面のパスを、軸のまわりに何度回すか（360 で一周）。軸はふつう左端の縦の線。回転体ツール（回転ツールの長押し）でクリック・ドラッグすると軸を決められる">回転体 °</label><input type="number" id="inRevAng" step="any" min="1" max="360" placeholder="360">
     </div>
     <div class="row ex3dBtns">
@@ -241,6 +243,21 @@
     </div>
   </div>
 </div>
+<div id="aiDlg" class="modal" hidden>
+  <div class="modalBox aiBox">
+    <div class="modalHead"><h2>AI とやりとり</h2><button id="aiClose">閉じる (Esc)</button></div>
+    <div class="aiBody">
+      <h3>1. AI に渡す</h3>
+      <p>いまの図面を、AI が読める文字にしました。コピーして ChatGPT や Claude などのチャットに貼り、「依頼」のところに頼みたいことを書いてください。</p>
+      <textarea id="aiOut" readonly spellcheck="false"></textarea>
+      <div class="aiRow"><button id="aiCopy" class="primary">コピー</button></div>
+      <h3>2. AI から受け取る</h3>
+      <p>AI の返事をそのまま貼って「読み込む」。図面が入れ替わります（Ctrl+Z で戻せます）。</p>
+      <textarea id="aiIn" spellcheck="false" placeholder="ここに AI の返事を貼る"></textarea>
+      <div class="aiRow"><span id="aiMsg"></span><span class="sp"></span><button id="aiLoad" class="primary">読み込む</button></div>
+    </div>
+  </div>
+</div>
 <div id="toast"></div>
 <input type="file" id="fileInput" accept=".icad,.svg,image/svg+xml,application/json" hidden>
 
@@ -252,46 +269,48 @@
   ui     … マウス・キーボード・パネル・ダイアログ
   io     … ファイルとクリップボード
 -->
-<script src="js/vendor/paper-core.min.js?v=60"></script>
-<script src="js/vendor/clipper.js?v=60"></script>
-<script src="js/vendor/three.min.js?v=60"></script>
-<script src="js/core/geom.js?v=60"></script>
-<script src="js/core/curvelen.js?v=60"></script>
-<script src="js/core/config.js?v=60"></script>
-<script src="js/core/plane.js?v=60"></script>
-<script src="js/core/state.js?v=60"></script>
-<script src="js/core/document.js?v=60"></script>
-<script src="js/core/selection.js?v=60"></script>
-<script src="js/core/history.js?v=60"></script>
-<script src="js/core/prefs.js?v=60"></script>
-<script src="js/core/snap.js?v=60"></script>
-<script src="js/core/pathfinder.js?v=60"></script>
-<script src="js/core/offset.js?v=60"></script>
-<script src="js/core/solids.js?v=60"></script>
-<script src="js/core/fold.js?v=60"></script>
-<script src="js/core/drawing.js?v=60"></script>
-<script src="js/io/svgio.js?v=60"></script>
-<script src="js/render/view.js?v=60"></script>
-<script src="js/render/hittest.js?v=60"></script>
-<script src="js/render/views3d.js?v=60"></script>
-<script src="js/render/viewcube.js?v=60"></script>
-<script src="js/core/edit.js?v=60"></script>
-<script src="js/tools/drag.js?v=60"></script>
-<script src="js/tools/transform.js?v=60"></script>
-<script src="js/tools/shapes.js?v=60"></script>
-<script src="js/tools/tools.js?v=60"></script>
-<script src="js/tools/dim.js?v=60"></script>
-<script src="js/core/revolve.js?v=60"></script>
-<script src="js/ui/dialogs.js?v=60"></script>
-<script src="js/ui/mouse.js?v=60"></script>
-<script src="js/ui/keyboard.js?v=60"></script>
-<script src="js/io/clipboard.js?v=60"></script>
-<script src="js/io/files.js?v=60"></script>
-<script src="js/io/stl.js?v=60"></script>
-<script src="js/ui/panels.js?v=60"></script>
-<script src="js/ui/help.js?v=60"></script>
-<script src="js/ui/split.js?v=60"></script>
-<script src="js/app.js?v=60"></script>
-<script src="js/dev/tests.js?v=60"></script>
+<script src="js/vendor/paper-core.min.js?v=68"></script>
+<script src="js/vendor/clipper.js?v=68"></script>
+<script src="js/vendor/three.min.js?v=68"></script>
+<script src="js/core/geom.js?v=68"></script>
+<script src="js/core/curvelen.js?v=68"></script>
+<script src="js/core/config.js?v=68"></script>
+<script src="js/core/plane.js?v=68"></script>
+<script src="js/core/state.js?v=68"></script>
+<script src="js/core/document.js?v=68"></script>
+<script src="js/core/selection.js?v=68"></script>
+<script src="js/core/history.js?v=68"></script>
+<script src="js/core/prefs.js?v=68"></script>
+<script src="js/core/snap.js?v=68"></script>
+<script src="js/core/pathfinder.js?v=68"></script>
+<script src="js/core/offset.js?v=68"></script>
+<script src="js/core/solids.js?v=68"></script>
+<script src="js/core/fold.js?v=68"></script>
+<script src="js/core/drawing.js?v=68"></script>
+<script src="js/io/svgio.js?v=68"></script>
+<script src="js/render/view.js?v=68"></script>
+<script src="js/render/hittest.js?v=68"></script>
+<script src="js/render/views3d.js?v=68"></script>
+<script src="js/render/viewcube.js?v=68"></script>
+<script src="js/core/edit.js?v=68"></script>
+<script src="js/tools/drag.js?v=68"></script>
+<script src="js/tools/transform.js?v=68"></script>
+<script src="js/tools/shapes.js?v=68"></script>
+<script src="js/tools/tools.js?v=68"></script>
+<script src="js/tools/dim.js?v=68"></script>
+<script src="js/core/revolve.js?v=68"></script>
+<script src="js/core/thicken.js?v=68"></script>
+<script src="js/ui/dialogs.js?v=68"></script>
+<script src="js/ui/mouse.js?v=68"></script>
+<script src="js/ui/keyboard.js?v=68"></script>
+<script src="js/io/clipboard.js?v=68"></script>
+<script src="js/io/files.js?v=68"></script>
+<script src="js/io/stl.js?v=68"></script>
+<script src="js/io/aiio.js?v=68"></script>
+<script src="js/ui/panels.js?v=68"></script>
+<script src="js/ui/help.js?v=68"></script>
+<script src="js/ui/split.js?v=68"></script>
+<script src="js/app.js?v=68"></script>
+<script src="js/dev/tests.js?v=68"></script>
 </body>
 </html>

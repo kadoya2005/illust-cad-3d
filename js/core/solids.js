@@ -31,7 +31,8 @@ function selectedProfileLeaves() {
 }
 // 線を引き上げた面（厚みのない壁）か：押し出していて、閉じたパスがないもの
 //   回転体の断面が線のときも、厚みのない面
-const isWall = (it) => !!solidOf(it) && !it.subs.some((sb) => sb.closed && sb.nodes.length >= 3);
+//   面の厚み（it.thick）を付けたものは、立体なので面ではない
+const isWall = (it) => !!solidOf(it) && !it.subs.some((sb) => sb.closed && sb.nodes.length >= 3) && !(typeof surfThick === 'function' && surfThick(it));
 // 3D の形があるか（押し出し・板の厚み・回転体）
 const solidOf = (it) => extrudeOf(it) || (typeof isRevolve === 'function' && isRevolve(it) ? it.rev : null);
 // 押し出す（高さ・底の高さのどちらかだけ変えるときは、もう一方に undefined を渡す）
@@ -198,6 +199,7 @@ function triangulateCap(outer, holes) {
 }
 // 押し出したパス1つ → 三角形の一覧 [[x,y,z]×3]（3D の向き：X 右、Y 奥、Z 上。単位 mm）
 function solidTriangles(it) {
+  if (typeof surfThick === 'function' && surfThick(it)) return thickTriangles(it);   // 厚みを付けた面
   if (typeof isRevolve === 'function' && isRevolve(it)) return revolveTriangles(it);
   const ex = extrudeOf(it);
   if (!ex) return [];

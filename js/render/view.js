@@ -71,9 +71,9 @@ function foldedPlanEl(it) {
 }
 const avgZ = (it) => { const ns = it.subs[0].nodes; return ns.reduce((s, n) => s + toWorld(it.plane, n).z, 0) / ns.length; };
 function renderArt() {
-  // まだ何も描いていないときの平面図の説明
+  // 平面図の説明（小さく常に出す）
   const ph = $('planHint');
-  if (ph) ph.textContent = doc.layers.some((L) => L.items.length) ? '' : '平面図：まな板のように、ここでパスを描いて作業します。常に真上から見た表示です。';
+  if (ph && !ph.textContent) ph.textContent = '平面図：まな板のように、ここでパスを描いて作業します。常に真上から見た表示です。';
   if (typeof applyFolds === 'function') applyFolds();   // 折りたたみの面の 3D の位置を、角度から決め直す
   let h = typeof sheetSvg === 'function' ? sheetSvg() : '';   // 三面図の紙（いちばん下）
   for (const L of doc.layers) {

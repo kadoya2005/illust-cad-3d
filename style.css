@@ -167,7 +167,7 @@ button.small { padding: 1px 6px; font-size: 11px; }
 /* rulers */
 .ruler { position: absolute; display: none; z-index: 2; }
 #stageWrap.rulers .ruler { display: block; }
-#planHint { position: absolute; left: 10px; top: 8px; max-width: calc(100% - 20px); color: #eee; background: rgba(30, 30, 30, 0.82); padding: 2px 8px; border-radius: 3px; font-size: 11px; pointer-events: none; z-index: 1; }
+#planHint { position: absolute; left: 10px; top: 8px; max-width: calc(100% - 20px); color: #ddd; background: rgba(30, 30, 30, 0.6); padding: 1px 6px; border-radius: 3px; font-size: 10px; pointer-events: none; z-index: 1; }
 #planHint:empty { display: none; }
 #stageWrap.rulers #planHint { left: 30px; top: 28px; }
 #rulerTop { left: 0; top: 0; cursor: s-resize; }
@@ -216,10 +216,20 @@ button.primary:hover { background: #6a95ff; }
 .view3d { position: relative; background: var(--stage); min-height: 0; overflow: hidden; touch-action: none; }
 .view3d canvas { position: absolute; inset: 0; width: 100%; height: 100%; display: block; }
 .view3d .vlabel { position: absolute; left: 8px; top: 4px; color: #eee; font-size: 12px; font-weight: 700; pointer-events: none; text-shadow: 0 1px 2px #000; }
-.view3d .vhint { position: absolute; left: 8px; top: 22px; right: 96px; color: #ccc; font-size: 11px; pointer-events: none; }
+.view3d .vhint { position: absolute; left: 8px; top: 22px; right: 96px; color: #bbb; opacity: 0.75; font-size: 10px; line-height: 1.35; pointer-events: none; }
 .ex3dBtns { display: flex; gap: 6px; margin-top: 8px; }
 .ex3dBtns button { flex: 1; }
 .view3d .vtip { position: absolute; background: #1e1e1e; color: #fff; border: 1px solid #555; border-radius: 3px; padding: 1px 6px; font-size: 11px; white-space: nowrap; pointer-events: none; }
 .view3d .vtip[hidden] { display: none; }
 .view3d .vcube { position: absolute; right: 6px; top: 6px; width: 84px; height: 100px; cursor: pointer; z-index: 2; user-select: none; }
 .view3d .vover { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }
+
+/* AI とやりとり */
+.modalBox.aiBox { width: min(720px, calc(100vw - 32px)); }
+.aiBody { padding: 8px 14px 14px; overflow-y: auto; }
+.aiBody h3 { font-size: 12px; margin: 8px 0 4px; color: var(--accent); }
+.aiBody p { margin: 0 0 6px; color: var(--muted); font-size: 12px; }
+.aiBody textarea { width: 100%; box-sizing: border-box; height: 150px; resize: vertical; font: 11px/1.4 Consolas, monospace; background: #1e1e1e; color: #ddd; border: 1px solid #555; border-radius: 4px; padding: 6px; }
+.aiRow { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
+.aiRow .sp { flex: 1; }
+#aiMsg { color: #ff8a80; font-size: 12px; }

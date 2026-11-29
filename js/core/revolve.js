@@ -109,6 +109,7 @@ function buildRevolve(it, ax) {
     }
     out.push(tri.map((p) => [p[0], -p[1], p[2] + lift]));
   }
+  out.frame = { A3, D3, E1, E2, a0, d, pp, lift };   // 面の厚みの矢印で、3D の点を断面の点に戻すのに使う
   return out;
 }
 

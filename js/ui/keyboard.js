@@ -27,6 +27,7 @@ document.addEventListener('keydown', (e) => {
     else if (e.key === 'Escape') { e.preventDefault(); dlgClose('cancel'); }
     return;
   }
+  if (!$('aiDlg').hidden) { if (e.key === 'Escape') { e.preventDefault(); closeAiDialog(); } return; }
   if (!$('help').hidden) { if (e.key === 'Escape' || e.key === 'F1') { e.preventDefault(); toggleHelp(false); } return; }
   if (isTyping()) { if (e.key === 'Escape' || e.key === 'Enter') document.activeElement.blur(); return; }
   const k = e.key, c = e.code, ctrl = e.ctrlKey || e.metaKey, sh = e.shiftKey, alt = e.altKey;

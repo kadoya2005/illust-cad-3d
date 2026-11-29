@@ -364,6 +364,61 @@
       S.sel.clear(); S.sel.set('l', new Set()); setRevolve(360);
       return ok1 && v2 > 0 && near(v2, v / 2, v * 0.02) && ok3 && isWall(F('l')) && visibleSolids().length === 3;
     }],
+    ['面の厚み：線を引き上げた面に厚み 2mm → 閉じた立体（体積 600）。線の回転体に厚み → 筒（体積が合う）', () => {
+      const vol = (tris) => tris.reduce((v, [a, b, c]) => v + (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, 0);
+      const nd = (x, y) => ({ x, y, hin: null, hout: null, smooth: false });
+      useDoc([{ ...sq('w', 0, 0), subs: [{ closed: false, nodes: [nd(0, 0), nd(30, 0)] }], x3d: { z0: 0, h: 10 } },
+        { ...sq('r', 0, 0), subs: [{ closed: false, nodes: [nd(110, 0), nd(110, 30)] }], rev: { mode: 'abs', a: P(100, 0), b: P(100, 1), ang: 360 } }]);
+      F('w').thick = { t: 2, side: 1 }; F('r').thick = { t: 2, side: 1 };
+      const vw = vol(solidTriangles(F('w'))), vr = vol(solidTriangles(F('r'))), exp = Math.PI * (100 - 64) * 30;
+      return !isWall(F('w')) && !isWall(F('r')) && isSurface(F('w')) && near(vw, 600, 1e-6) && vr > 0 && near(vr, exp, exp * 0.01);
+    }],
+    ['AI とやりとり：渡して、そのまま受け取ると形も 3D も変わらない（図面レイヤーも残る）', () => {
+      useDoc([sq('box', 0, 0, 20, 20, { x3d: { z0: 0, h: 10 } }), sq('r', 50, 0, 10, 30, { rev: { mode: 'left', ang: 270 } }), { id: 'g', type: 'group', name: 'まとめ', hidden: false, locked: false, children: [sq('a', 100, 0), sq('b', 130, 0)] }]);
+      setHingeDeg(F('a'), F('b'), 90); render();
+      doc.layers.push({ id: 'D', name: '図面', color: '#e0559a', visible: true, locked: false, drawing: true, items: [], dims: [], keep: 'yes' });
+      const before = JSON.stringify(doc.layers[0].items.map((n) => leaves([n])).flat().map((it) => [it.id, Geo.itemD(it), it.x3d, it.rev, it.fold, it.plane]));
+      const text = aiExportText();
+      const r = aiImportText(text);
+      const after = JSON.stringify(doc.layers[0].items.map((n) => leaves([n])).flat().map((it) => [it.id, Geo.itemD(it), it.x3d, it.rev, it.fold, it.plane]));
+      return r.ok && r.counts.added === 0 && r.counts.removed === 0 && before === after && isGroup(F('g')) && F('g').name === 'まとめ' && doc.layers.some((L) => L.drawing && L.keep === 'yes') && text.includes('## 依頼');
+    }],
+    ['AI とやりとり：AI の返事（説明つき）から、高さの変更・新しいパス・消したパスを読む。壊れた返事は図面を変えない', () => {
+      useDoc([sq('box', 0, 0, 20, 20, { x3d: { z0: 0, h: 10 } }), sq('old', 50, 0)]);
+      const data = aiExportDoc();
+      data.layers[0].items = data.layers[0].items.filter((o) => o.id !== 'old');
+      data.layers[0].items[0].x3d.h = 25;
+      data.layers[0].items.push({ id: 'ai1', d: 'M100 0 L120 0 L120 20 L100 20 Z', fill: '#ff0000', stroke: null, sw: 0.35, x3d: { z0: 0, h: 5 } });
+      const reply = '高さを 25 にして、赤い箱を足しました。\n```json\n' + JSON.stringify(data) + '\n```\nほかに何かあれば言ってください。';
+      const r = aiImportText(reply);
+      const ok1 = r.ok && r.counts.added === 1 && r.counts.removed === 1 && F('box').x3d.h === 25 && F('ai1').fill === '#ff0000' && F('ai1').subs[0].closed && F('ai1').subs[0].nodes.length === 4 && !findItem('old');
+      const snap = JSON.stringify(doc);
+      const bad = aiImportText('```json\n{"format":"icad-ai","v":1,"layers":[{"items":[{"id":"x","d":"Q"}]}]}\n```');
+      const none = aiImportText('すみません、できませんでした');
+      return ok1 && !bad.ok && /d を読めません/.test(bad.error) && !none.ok && JSON.stringify(doc) === snap;
+    }],
+    ['AI とやりとり：差分（patch）で足す・直す・消す。id の重なり・ない相手は断る。折り線の相手と板を確かめる', () => {
+      useDoc([sq('box', 0, 0, 20, 20, { x3d: { z0: 0, h: 10 } }), sq('old', 50, 0), sq('keep', 100, 0)]);
+      const P1 = (ops) => '```json\n' + JSON.stringify({ format: 'icad-ai', v: 1, mode: 'patch', ops }) + '\n```';
+      const r = aiImportText(P1([
+        { op: 'update', id: 'box', set: { x3d: { z0: 0, h: 40 }, fill: '#00ff00' } },
+        { op: 'add', item: { id: 'n1', d: 'M0 50 L10 50 L10 60 Z', fill: null, stroke: '#000000', sw: 0.35, plane: { o: [0, 0, 0], u: [2, 0, 0], v: [0, 1, 0] } } },
+        { op: 'delete', id: 'old' },
+      ]));
+      const ok1 = r.ok && r.patch && F('box').x3d.h === 40 && F('box').fill === '#00ff00' && F('box').subs[0].nodes.length === 4 && findItem('n1') && !F('n1').plane
+        && r.warnings.some((w) => /plane/.test(w)) && !findItem('old') && findItem('keep') && r.counts.changed === 1 && r.counts.kept === 1 && r.counts.added === 1 && r.counts.removed === 1;
+      const snap = JSON.stringify(doc);
+      const dupAdd = aiImportText(P1([{ op: 'add', item: { id: 'keep', d: 'M0 0 L1 1' } }]));
+      const noId = aiImportText(P1([{ op: 'update', id: 'nothing', set: { fill: null } }]));
+      const dupFull = aiImportText(JSON.stringify({ format: 'icad-ai', v: 1, layers: [{ id: 'L', items: [{ id: 'a', d: 'M0 0 L1 1' }, { id: 'a', d: 'M2 2 L3 3' }] }] }));
+      const ok2 = !dupAdd.ok && /もうあります/.test(dupAdd.error) && !noId.ok && !dupFull.ok && /2 つあります/.test(dupFull.error) && JSON.stringify(doc) === snap;
+      // 折り線：片側だけ書いた角度は両側に、ない相手は外す
+      const f = aiImportText(P1([
+        { op: 'add', item: { id: 'p', d: 'M200 0 L230 0 L230 30 L200 30 Z', fold: { h: { q: 90, ghost: 45 } } } },
+        { op: 'add', item: { id: 'q', d: 'M200 -30 L230 -30 L230 0 L200 0 Z' } },
+      ]));
+      return ok1 && ok2 && f.ok && F('q').fold && F('q').fold.h.p === 90 && !('ghost' in F('p').fold.h) && f.warnings.some((w) => /ghost/.test(w));
+    }],
   ];
 
   function run() {

@@ -52,7 +52,7 @@ function initViews3d() {
 
 // 押し出し1つの形（三角形と輪郭線）。形が変わったときだけ作り直す
 function solidMesh(it) {
-  const key = JSON.stringify(it.subs) + it.rule + JSON.stringify(solidOf(it)) + JSON.stringify(it.plane || null);   // 置き場所（回したとき）も
+  const key = JSON.stringify(it.subs) + it.rule + JSON.stringify(solidOf(it)) + JSON.stringify(it.plane || null) + JSON.stringify(it.thick || null);   // 置き場所（回したとき）も
   let m = V3.meshes.get(it.id);
   if (m && m.key === key) return m;
   if (m) { if (m.group.parent) m.group.parent.remove(m.group); disposeMesh(m); }   // 古いものを scene から外してから捨てる（残すと跡のように見える）
@@ -147,7 +147,7 @@ function renderViews() {
     if (m.group.parent !== scene) scene.add(m.group);
     const sel = selIds.has(it.id);
     m.mesh.visible = !S.outline;
-    m.mesh.material.color.set(isWall(it) ? it.fill || '#d9d9d9' : it.fill || it.stroke || '#d9d9d9');   // 塗りがなければ線の色（線を引き上げた面は、塗りがなければ灰色。線の黒だと形が見えない）
+    m.mesh.material.color.set(isSurface(it) ? it.fill || '#d9d9d9' : it.fill || it.stroke || '#d9d9d9');   // 塗りがなければ線の色（線を引き上げた面は、塗りがなければ灰色。線の黒だと形が見えない）
     m.mesh.material.emissive.set(0x000000);   // 選んでいても色は変えない（選択は輪郭の青で分かる）
     m.edges.material.color.set(sel ? 0x4f80ff : S.outline ? 0x111111 : 0x222222);
   }
@@ -219,9 +219,8 @@ function renderViews() {
     drawViewBox(v.id);   // 選んでいるものの枠
     if (typeof drawViewCube === 'function') drawViewCube(v.id);   // 右上のビューキューブ
     vw.label.textContent = v.name + (isRotated(v.id) ? '（回転中・ダブルクリックで戻る）' : '');
-    // まだ立体がないときの説明（正面図：立体の出し方、側面図：見る向きの変え方）
-    vw.hint.textContent = solids.length || FOLD_SHOW.size ? ''
-      : v.id === 'viewFront' ? 'パスを選んで「3D 押し出し」等で高さ・厚みを入れると、立体が表示されます。'
+    // 説明（小さく常に出す。正面図：立体の出し方、側面図：見る向きの変え方）
+    vw.hint.textContent = v.id === 'viewFront' ? 'パスを選んで「3D 押し出し」等で高さ・厚みを入れると、立体が表示されます。'
       : 'シフト+スペース：立体を見る向きの変更。画面ダブルクリックでもとに戻ります。';
   }
 }
@@ -377,7 +376,7 @@ function viewFoldSvg(id) {
 }
 function drawViewBox(id) {
   const svg = V3.views[id].box.querySelector('.vover');
-  const nodes = viewNodesSvg(id) + viewFoldSvg(id);
+  const nodes = viewNodesSvg(id) + viewFoldSvg(id) + (typeof thickArrowSvg === 'function' ? thickArrowSvg(id) : '');   // 面の厚みの緑の矢印
   const b = !NODE_TOOLS.has(displayTool()) && !S.drawing ? viewBox(id) : null;   // ペンなどでは枠を出さない（イラレと同じ）
   if (!b || S.hideEdges) { svg.innerHTML = nodes; return; }
   const col = findItem(b.items[0].id).layer.color;
@@ -817,6 +816,10 @@ for (const v of VIEWS) {
       return;
     }
     if (e.button !== 0) return;
+    // 面の厚みの緑の矢印をつかむ（ほかをクリックしたら矢印は消す）
+    const th = typeof thickHit === 'function' && thickHit(v.id, q);
+    if (th) { grab(); drag = th; renderViews(); return; }
+    if (V3.thick && V3.thick.view === v.id) V3.thick = null;
     // ペン：その図の向きの板の上に描く（回して見ているときは描けない）
     if (effectiveTool(e) === 'pen') {
       if (!editable(v.id)) { toast('回して見ている図では描けません（ダブルクリックで戻す）'); return; }
@@ -901,6 +904,7 @@ for (const v of VIEWS) {
     if (!drag && ((e.ctrlKey || e.metaKey) !== !!S.keys.ctrl || e.altKey !== !!S.keys.alt || e.shiftKey !== !!S.keys.shift)) refreshMods(e);
     if (!drag) { hoverView(v.id, q); return; }
     if (drag.type === 'pen') { viewPenMove(e, q); return; }
+    if (drag.type === 'thick') { showTip(v.id, q, thickMove(drag, q, e)); return; }
     // 折り線の上から動かし始めた：面を選んで、移動に切り替える
     if (drag.type === 'hingeOrMove') {
       if (Math.hypot(q.x - drag.s.x, q.y - drag.s.y) < 3) return;
@@ -940,11 +944,13 @@ for (const v of VIEWS) {
       if (drag.type === 'fold' && drag.undo) restoreFolds(drag.undo);
       if (drag.type === 'vxf' && drag.moved) { if (drag.kind === 'move3d' || drag.kind === 'rotate') moveViewXf3dReset(drag); else { restoreFrom(drag.subs); for (const it of drag.sr.items) { const o = drag.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; } restorePlateT(drag); } }
       if (drag.type === 'pen') endViewPen(e, local(e));
+      if (drag.type === 'thick') thickEnd(drag, true);
       V3.hold = null; V3.grabLine = null; V3.handleActive = null; showTip(v.id, null, '');
       drag = null; render(); updateUI(); updateCursor();
       return;
     }
     if (drag.type === 'pen') endViewPen(e, local(e));
+    if (drag.type === 'thick') { thickEnd(drag, false); showTip(v.id, null, ''); }
     if (drag.type === 'hingeOrMove') {   // 動かさずに離した：折り線をオレンジに（もう一度で外す）
       const k = hingeKey(drag.hh.A, drag.hh.B);
       S.foldHinge = S.foldHinge === k ? null : k;
@@ -959,7 +965,11 @@ for (const v of VIEWS) {
   el.addEventListener('pointerup', end);
   el.addEventListener('pointercancel', end);
   el.addEventListener('pointerleave', () => { if (!drag) el.dataset.hover = ''; updateViewsCursor(); });
-  el.addEventListener('dblclick', () => { if (isRotated(v.id)) { V3.rot[v.id] = { yaw: v.yaw, pitch: 0 }; renderViews(); } });
+  // ダブルクリック：回して見ているときは元の向きに戻す。元の向きのときは、面に厚みを付ける緑の矢印を出す
+  el.addEventListener('dblclick', (e) => {
+    if (isRotated(v.id)) { V3.rot[v.id] = { yaw: v.yaw, pitch: 0 }; renderViews(); return; }
+    if (SEL_TOOLS.has(S.tool) && typeof thickDblClick === 'function') thickDblClick(v.id, local(e));
+  });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('wheel', (e) => {
     e.preventDefault();
