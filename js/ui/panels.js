@@ -78,6 +78,8 @@ function updateUI() {
   const items = selectedItems();
   if (items.length) { const it = items[items.length - 1]; S.fill = it.fill; S.stroke = it.stroke; S.sw = it.sw; }
   document.querySelectorAll('[data-group]').forEach((b) => setGroupSlot(b, S.tool));   // M キーなどでグループの中のツールにしたら、ボタンの絵も替える
+  // グループの中のツールをキーで選んだときも、そのボタンに出す（Shift+H の回転ビューなど）
+  document.querySelectorAll('[data-group]').forEach((b) => { if (TOOL_GROUPS[b.dataset.group].some(([id]) => id === S.tool)) setGroupSlot(b, S.tool); });
   document.querySelectorAll('[data-tool]').forEach((b) => b.classList.toggle('on', b.dataset.tool === S.tool));
   setSwatch($('swFill'), S.fill); setSwatch($('swStroke'), S.stroke);
   $('colorWell').classList.toggle('strokeActive', S.activeColor === 'stroke');
@@ -296,6 +298,10 @@ const TOOL_GROUPS = {
   rect: [
     ['rect', '<svg viewBox="0 0 20 20"><rect x="3.5" y="5" width="13" height="10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'],
     ['roundRect', '<svg viewBox="0 0 20 20"><rect x="3.5" y="5" width="13" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'],
+  ],
+  hand: [
+    ['hand', '<svg viewBox="0 0 20 20"><path d="M6.5 11V6.2a1.2 1.2 0 0 1 2.4 0V10V4.4a1.2 1.2 0 0 1 2.4 0V10V5.4a1.2 1.2 0 0 1 2.4 0V11V7.6a1.2 1.2 0 0 1 2.4 0V13c0 3-2 5-5 5-2.3 0-3.6-1-4.6-2.6L4 12.6a1.2 1.2 0 0 1 2-1.3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>'],
+    ['rotView', '<svg viewBox="0 0 20 20"><path d="M15.5 9.5A5.5 5.5 0 1 1 13 4.9" fill="none" stroke="currentColor" stroke-width="1.4" stroke-linecap="round"/><path d="M11.6 2.6l3.2 1.9-2 3z" fill="currentColor"/><rect x="7.2" y="7.7" width="5.2" height="5.2" transform="rotate(20 9.8 10.3)" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>'],
   ],
   dim: [
     ['dim', '<svg viewBox="0 0 20 20"><path d="M3 5v10M17 5v10" stroke="currentColor" stroke-width="1.2"/><path d="M3 12h14" stroke="currentColor" stroke-width="1.2"/><path d="M3 12l3-1.6v3.2zM17 12l-3-1.6v3.2z" fill="currentColor"/><path d="M8 8.5h4" stroke="currentColor" stroke-width="1.4"/></svg>'],

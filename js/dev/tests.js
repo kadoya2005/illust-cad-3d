@@ -306,10 +306,27 @@
       S.sel.clear(); render();
       return k === hingeKey(F('front'), F('bottom')) && !S.foldHinge;
     }],
+    ['ビューキューブ：前・右・上・角の向き。向きから見たときの画面の右と上', () => {
+      const cur = { yaw: 0, pitch: 0 };
+      const f = vcRotOf([0, 0, 1], cur), r = vcRotOf([1, 0, 0], cur), u = vcRotOf([0, 1, 0], { yaw: 90, pitch: 0 }), c = vcRotOf([1, 1, 1], cur);
+      const ax = vcAxes({ yaw: 90, pitch: 0 });   // 右から見る：画面の右は奥（-Z）、上は Y
+      return near(f.yaw, 0) && near(f.pitch, 0) && near(r.yaw, 90) && near(u.pitch, 90) && near(u.yaw, 90) && near(c.yaw, 45) && near(c.pitch, 35.264, 1e-3)
+        && near(ax.x[2], -1) && near(ax.y[1], 1);
+    }],
+    ['回転ビューツール：Shift+H で選べて、手のひらツールのボタンに出る', () => {
+      setTool('rotView');
+      const b = document.querySelector('[data-group="hand"]'), ok = S.tool === 'rotView' && b.dataset.tool === 'rotView';
+      setTool('select');
+      return ok;
+    }],
   ];
 
   function run() {
-    const saved = { doc, sheetCache: SHEET_CACHE, sel: S.sel, hinge: S.foldHinge, active: S.activeLayer, smart: S.smart };
+    const saved = { doc, sheetCache: SHEET_CACHE, sel: S.sel, hinge: S.foldHinge, active: S.activeLayer, smart: S.smart, tool: S.tool };
+    // 試験の中で commit() を呼ぶと、自動保存と取り消しの履歴に試験の書類が入る → 終わったら元に戻す
+    const ls = {};
+    for (const k of [AUTOSAVE_DOC, AUTOSAVE_NAME]) { try { ls[k] = localStorage.getItem(k); } catch (_) { ls[k] = undefined; } }
+    const hist = { stack: H.stack.slice(), idx: H.idx };
     const results = [];
     for (const [name, fn] of TESTS) {
       let ok = false, err = '';
@@ -317,6 +334,9 @@
       results.push({ name, ok, err });
     }
     doc = saved.doc; SHEET_CACHE = null; S.sel = saved.sel; S.foldHinge = saved.hinge; S.activeLayer = saved.active; S.smart = saved.smart; S.drag = null;
+    H.stack = hist.stack; H.idx = hist.idx;
+    for (const [k, v] of Object.entries(ls)) { try { if (v == null) localStorage.removeItem(k); else localStorage.setItem(k, v); } catch (_) { /* 保存できなくても続ける */ } }
+    if (S.tool !== saved.tool) setTool(saved.tool);
     render(); updateUI();
     const pass = results.filter((r) => r.ok).length;
     const box = document.createElement('div');

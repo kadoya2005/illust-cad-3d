@@ -104,6 +104,7 @@ document.addEventListener('keydown', (e) => {
   if (k === 'F1') { e.preventDefault(); toggleHelp(true); return; }
   if (e.repeat) return;
   if (kc === 'C' && sh) { setTool('convert'); return; }
+  if (kc === 'H' && sh && !alt) { setTool('rotView'); return; }   // 回転ビューツール（イラレと同じ Shift+H）
   if (kc === 'X') { if (sh) swapColors(); else toggleActiveColor(); return; }
   if (kc === 'D' && !sh) { defaultColors(); return; }
   if (kc && !sh && !alt && TOOL_KEYS[kc]) { setTool(TOOL_KEYS[kc]); return; }

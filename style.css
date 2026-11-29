@@ -218,4 +218,5 @@ button.primary:hover { background: #6a95ff; }
 .ex3dBtns button { flex: 1; }
 .view3d .vtip { position: absolute; background: #1e1e1e; color: #fff; border: 1px solid #555; border-radius: 3px; padding: 1px 6px; font-size: 11px; white-space: nowrap; pointer-events: none; }
 .view3d .vtip[hidden] { display: none; }
+.view3d .vcube { position: absolute; right: 6px; top: 6px; width: 84px; height: 100px; cursor: pointer; z-index: 2; user-select: none; }
 .view3d .vover { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; overflow: visible; }

@@ -218,6 +218,7 @@ function renderViews() {
     V3.light.target.updateMatrixWorld();
     vw.renderer.render(scene, cam);
     drawViewBox(v.id);   // 選んでいるものの枠
+    if (typeof drawViewCube === 'function') drawViewCube(v.id);   // 右上のビューキューブ
     vw.label.textContent = v.name + (isRotated(v.id) ? '（回転中・ダブルクリックで戻る）' : '');
     vw.hint.textContent = !solids.length && !FOLD_SHOW.size && v.id === 'viewFront' ? 'パスを選んで、パネルの「3D 押し出し」で高さを入れると、ここに立体が出ます' : '';
   }
@@ -801,7 +802,7 @@ for (const v of VIEWS) {
       zoomView3d(v.id, q.x, q.y, V3.k * (e.altKey ? 0.5 : 2));
       return;
     }
-    if (e.button === 0 && S.spaceDown && e.shiftKey) {
+    if (e.button === 0 && ((S.spaceDown && e.shiftKey) || (!S.spaceDown && S.tool === 'rotView'))) {   // Shift+Space か回転ビューツール
       e.preventDefault(); grab();
       drag = { type: 'orbit', s: q, o: { ...V3.rot[v.id] } };
       updateCursor();
@@ -971,12 +972,13 @@ function updateViewsCursor() {
     el.style.cursor = zoom ? (S.keys.alt ? 'zoom-out' : 'zoom-in')
       : S.spaceDown ? (S.keys.shift ? ROTATE_CURSORS.ne : 'grab')
       : S.tool === 'hand' ? 'grab'
+      : S.tool === 'rotView' ? ROTATE_CURSORS.ne
       : hv === 'grab' ? 'grab' : hv && hv.startsWith('rot-') ? ROTATE3D_CURSORS[hv.slice(4)] : HANDLE_CURSORS[hv] || (S.tool === 'pen' && !S.keys.ctrl ? 'crosshair' : SELECT_CURSOR);
   }
 }
 function hoverView(id, q) {
   if (!V3.ok) return;
-  const busy = S.spaceDown || S.tool === 'zoom' || S.tool === 'hand';
+  const busy = S.spaceDown || S.tool === 'zoom' || S.tool === 'hand' || S.tool === 'rotView';
   const rz = busy || !SEL_TOOLS.has(S.tool) ? null : !hitViewHandle(id, q) && hitViewRotate(id, q);
   $(id).dataset.hover = busy ? '' : hitViewHandle(id, q) || (rz ? 'rot-' + rz : '');
   const ah = !busy && hitViewHandle(id, q) === 'n' && (viewBox(id) || {}).arrow ? id : null;   // 押し出しの矢印にマウスが乗ったら青
