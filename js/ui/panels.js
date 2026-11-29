@@ -116,7 +116,11 @@ function updateUI() {
     if (document.activeElement !== el) el.value = same(f);
   }
   $('btnExtrude').disabled = !prof.length;
-  $('btnUnextrude').disabled = !exs.some(Boolean);
+  $('btnUnextrude').disabled = !exs.some(Boolean) && !prof.some((it) => it.rev);
+  // 回転体：選んだものの角度（ばらばらなら空欄）
+  const rvs = prof.filter((it) => it.rev).map((it) => it.rev.ang || REV_DEFAULT_ANG), ra = $('inRevAng');
+  ra.disabled = !prof.length; $('btnRevolve').disabled = !prof.length;
+  if (document.activeElement !== ra) ra.value = rvs.length && rvs.length === prof.length && rvs.every((v) => v === rvs[0]) ? r2(rvs[0]) : '';
   // 折りたたみ：選んだ面の角度（ばらばらなら空欄）
   const fs = selectedFoldFaces(), oh = S.foldHinge && findHinge(S.foldHinge);
   const degs = oh ? [hingeDeg(oh.A, oh.B)] : fs.movable.map((it) => { const fi = FOLD_INFO.get(it.id); return fi ? hingeDeg(it, fi.parent) : 0; });
@@ -282,6 +286,8 @@ $('btnToPlate').addEventListener('click', convertToPlates);
 $('btnUnfoldAll').addEventListener('click', unfoldAll);
 $('btnPlanFolded').addEventListener('click', togglePlanFolded);
 $('btnUnextrude').addEventListener('click', removeExtrude);
+$('btnRevolve').addEventListener('click', () => setRevolve(parseFloat($('inRevAng').value)));
+$('inRevAng').addEventListener('change', () => { const v = parseFloat($('inRevAng').value); if (v > 0) setRevolve(v); else updateUI(); });
 for (const [id, prop] of [['inBW', 'width'], ['inBH', 'height']]) {
   $(id).addEventListener('change', () => {
     const v = parseFloat($(id).value);
@@ -298,6 +304,10 @@ const TOOL_GROUPS = {
   rect: [
     ['rect', '<svg viewBox="0 0 20 20"><rect x="3.5" y="5" width="13" height="10" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'],
     ['roundRect', '<svg viewBox="0 0 20 20"><rect x="3.5" y="5" width="13" height="10" rx="3" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'],
+  ],
+  rotate: [
+    ['rotate', '<svg viewBox="0 0 20 20"><path d="M15.6 7.5A6 6 0 1 0 16 12" fill="none" stroke="currentColor" stroke-width="1.5"/><path d="M16.4 3.4v4.4H12" fill="none" stroke="currentColor" stroke-width="1.5"/></svg>'],
+    ['revolve', '<svg viewBox="0 0 20 20"><path d="M10 2v16" stroke="currentColor" stroke-width="1" stroke-dasharray="3 1.5 1 1.5"/><path d="M10 4.5c3.5 0 5 1.5 4 4s-1 4 1 6.5" fill="none" stroke="currentColor" stroke-width="1.5"/><ellipse cx="10" cy="15" rx="5" ry="1.8" fill="none" stroke="currentColor" stroke-width="1.1"/></svg>'],
   ],
   hand: [
     ['hand', '<svg viewBox="0 0 20 20"><path d="M6.5 11V6.2a1.2 1.2 0 0 1 2.4 0V10V4.4a1.2 1.2 0 0 1 2.4 0V10V5.4a1.2 1.2 0 0 1 2.4 0V11V7.6a1.2 1.2 0 0 1 2.4 0V13c0 3-2 5-5 5-2.3 0-3.6-1-4.6-2.6L4 12.6a1.2 1.2 0 0 1 2-1.3z" fill="none" stroke="currentColor" stroke-width="1.2" stroke-linejoin="round"/></svg>'],

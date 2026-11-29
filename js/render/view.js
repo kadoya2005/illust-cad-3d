@@ -71,6 +71,9 @@ function foldedPlanEl(it) {
 }
 const avgZ = (it) => { const ns = it.subs[0].nodes; return ns.reduce((s, n) => s + toWorld(it.plane, n).z, 0) / ns.length; };
 function renderArt() {
+  // まだ何も描いていないときの平面図の説明
+  const ph = $('planHint');
+  if (ph) ph.textContent = doc.layers.some((L) => L.items.length) ? '' : '平面図：まな板のように、ここでパスを描いて作業します。常に真上から見た表示です。';
   if (typeof applyFolds === 'function') applyFolds();   // 折りたたみの面の 3D の位置を、角度から決め直す
   let h = typeof sheetSvg === 'function' ? sheetSvg() : '';   // 三面図の紙（いちばん下）
   for (const L of doc.layers) {
@@ -370,5 +373,6 @@ function drawOverlay() {
     h += `<text x="${S.mouseScr.x + 10}" y="${S.mouseScr.y + 18}" font-size="13" font-weight="700" fill="#fff" stroke="#000" stroke-width="2.5" paint-order="stroke">${S.penHint}</text>`;
   }
   if (typeof dimOverlaySvg === 'function') h += dimOverlaySvg(t);
+  if (typeof revAxisSvg === 'function') h += revAxisSvg();   // 回転体の軸
   overlay.innerHTML = h;
 }

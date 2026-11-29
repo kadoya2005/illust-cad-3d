@@ -30,8 +30,11 @@ function buildSTL(items) {
 async function exportStlFile() {
   if (S.drawing) endDrawing();
   // 選んでいる押し出しがあればそれだけ、なければ見えている押し出しすべて
-  const sel = selectedItems().filter((it) => extrudeOf(it) && !isDrawingLayer(layerOfItem(it)));   // 図面レイヤーのものは出さない
-  const items = sel.length ? sel : visibleSolids();
+  const sel = selectedItems().filter((it) => solidOf(it) && !isDrawingLayer(layerOfItem(it)));   // 図面レイヤーのものは出さない
+  const all = sel.length ? sel : visibleSolids();
+  // 厚みのない面（線を引き上げた壁）は、立体にならないので出さない
+  const items = all.filter((it) => !isWall(it));
+  if (all.length && !items.length) { toast('厚みのない面（線を引き上げたもの）は STL に出せません。厚みを付けてください'); return; }
   if (!items.length) { toast('押し出した立体がありません。パスを選んで、パネルの「3D 押し出し」で高さを入れてください'); return; }
   const { buf, count } = buildSTL(items);
   const name = baseName(S.fileName) + '.stl';

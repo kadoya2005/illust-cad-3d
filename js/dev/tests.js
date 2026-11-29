@@ -319,6 +319,51 @@
       setTool('select');
       return ok;
     }],
+    ['スポイト（正面図・側面図）：色と厚みを写す。折りたたみの面には板の厚みで写す', () => {
+      useDoc([...cube(), sq('src', 200, 100, 20, 20, { fill: '#ff0000', x3d: { z0: 0, h: 7 } }), sq('dst', 200, 140, 20, 20, { x3d: { z0: 3, h: 1 } })]);
+      render();
+      S.sel.clear(); S.sel.set('dst', new Set()); S.sel.set('front', new Set());
+      eyedropFrom(F('src'), true);
+      const ok1 = F('dst').x3d.h === 7 && F('dst').x3d.z0 === 3 && F('dst').fill === '#ff0000' && F('front').fold.t === 7 && !F('front').x3d && FOLD_HINGES.length === 5;
+      S.sel.clear(); S.sel.set('dst', new Set());
+      eyedropFrom(F('front'), false);   // 平面図のスポイト：厚みは写さない
+      return ok1 && F('dst').x3d.h === 7 && F('dst').fill === F('front').fill;
+    }],
+    ['パスファインダー：合体しても厚みが残る（底から上まで）。前面で型抜きは後ろの厚み', () => {
+      useDoc([sq('p', 0, 0, 30, 30, { x3d: { z0: 0, h: 5 } }), sq('q', 20, 10, 30, 30, { x3d: { z0: 2, h: 10 } }), sq('m', 100, 0, 30, 30, { x3d: { z0: 0, h: 8 } }), sq('n', 120, 10, 30, 30)]);
+      S.sel.clear(); S.sel.set('p', new Set()); S.sel.set('q', new Set()); pathfinder('unite');
+      const u = [...S.sel.keys()].map((id) => F(id).x3d);
+      S.sel.clear(); S.sel.set('m', new Set()); S.sel.set('n', new Set()); pathfinder('minusFront');
+      const m = [...S.sel.keys()].map((id) => F(id).x3d);
+      return u.length === 1 && u[0].z0 === 0 && u[0].h === 12 && m.length === 1 && m[0].h === 8;
+    }],
+    ['線を引き上げると厚みのない面（壁）になる。STL には出さない', () => {
+      const ln = { ...sq('w', 0, 0), subs: [{ closed: false, nodes: [{ x: 0, y: 0, hin: null, hout: null, smooth: false }, { x: 30, y: 0, hin: null, hout: null, smooth: false }, { x: 30, y: 20, hin: null, hout: null, smooth: false }] }] };
+      useDoc([ln]);
+      S.sel.clear(); S.sel.set('w', new Set());
+      setExtrude(15, undefined);
+      const tris = solidTriangles(F('w')), zs = tris.flat().map((p) => p[2]);
+      return isWall(F('w')) && tris.length === 4 && Math.max(...zs) === 15 && Math.min(...zs) === 0 && visibleSolids().length === 1;
+    }],
+    ['回転体：四角の断面を左端の軸で一周 → 立った円柱（半径 20・高さ 30、体積が正、床の上）。線なら面、移動で軸も動く', () => {
+      const vol = (tris) => tris.reduce((v, [a, b, c]) => v + (a[0] * (b[1] * c[2] - b[2] * c[1]) - a[1] * (b[0] * c[2] - b[2] * c[0]) + a[2] * (b[0] * c[1] - b[1] * c[0])) / 6, 0);
+      useDoc([sq('r', 50, 50, 20, 30), sq('box', 0, 0, 10, 10, { x3d: { z0: 0, h: 10 } })]);
+      S.sel.clear(); S.sel.set('r', new Set());
+      setRevolve(360);
+      const t = solidTriangles(F('r')), zs = t.flat().map((p) => p[2]), v = vol(t), vb = vol(solidTriangles(F('box')));
+      const ok1 = isRevolve(F('r')) && !isWall(F('r')) && near(Math.min(...zs), 0, 1e-6) && near(Math.max(...zs), 30, 1e-6) && v > 0 && vb > 0 && near(v, Math.PI * 20 * 20 * 30, Math.PI * 20 * 20 * 30 * 0.01);
+      // 切り欠き（180°）でも閉じた立体（体積は半分）
+      setRevolve(180);
+      const v2 = vol(solidTriangles(F('r')));
+      // 回転体ツールの軸（abs）：動かすと軸も動く
+      F('r').rev = { mode: 'abs', a: P(40, 0), b: P(40, 1), ang: 360 };
+      nudge(5, 0);
+      const ok3 = near(F('r').rev.a.x, 45) && near(F('r').subs[0].nodes[0].x, 55);
+      const ln = { ...sq('l', 0, 0), subs: [{ closed: false, nodes: [{ x: 10, y: 0, hin: null, hout: null, smooth: false }, { x: 20, y: 30, hin: null, hout: null, smooth: false }] }] };
+      doc.layers[0].items.push(ln); render();
+      S.sel.clear(); S.sel.set('l', new Set()); setRevolve(360);
+      return ok1 && v2 > 0 && near(v2, v / 2, v * 0.02) && ok3 && isWall(F('l')) && visibleSolids().length === 3;
+    }],
   ];
 
   function run() {

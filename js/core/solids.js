@@ -13,7 +13,7 @@ const X3D_DEFAULT_H = 10;   // 押し出すときの最初の高さ（mm）
 //   面の位置・角度は変えないので、厚みを付けても折れる（折る計算は厚み 0 の面のまま）
 const plateThick = (it) => (it && !isGroup(it) && it.fold && it.fold.t > 0 && !(it.x3d && it.x3d.h > 0) && typeof isFoldFace === 'function' && isFoldFace(it) ? it.fold.t : 0);
 function extrudeOf(it) {
-  if (!it || isGroup(it)) return null;
+  if (!it || isGroup(it) || it.rev) return null;   // 回転体は押し出しではない（solidOf で拾う）
   if (it.x3d && it.x3d.h > 0 && (flatOnFloor(it) || !it.fold)) return it.x3d;
   const t = plateThick(it);
   return t ? { z0: 0, h: t, plate: true } : null;
@@ -25,13 +25,19 @@ function solidPoint(it, p, z) {
   return { x: w.x + n[0] * z, y: w.y + n[1] * z, z: w.z + n[2] * z };
 }
 // 選んでいるパス（グループの中も）のうち、閉じたサブパスがあるもの
+//   開いたパス（線）も入れる：引き上げると、厚みのない面（壁）になる
 function selectedProfileLeaves() {
-  return leaves(selectedTops().map((t) => t.node)).filter((it) => it.subs.some((sb) => sb.closed && sb.nodes.length >= 2));
+  return leaves(selectedTops().map((t) => t.node)).filter((it) => it.subs.some((sb) => sb.nodes.length >= 2));
 }
+// 線を引き上げた面（厚みのない壁）か：押し出していて、閉じたパスがないもの
+//   回転体の断面が線のときも、厚みのない面
+const isWall = (it) => !!solidOf(it) && !it.subs.some((sb) => sb.closed && sb.nodes.length >= 3);
+// 3D の形があるか（押し出し・板の厚み・回転体）
+const solidOf = (it) => extrudeOf(it) || (typeof isRevolve === 'function' && isRevolve(it) ? it.rev : null);
 // 押し出す（高さ・底の高さのどちらかだけ変えるときは、もう一方に undefined を渡す）
 function setExtrude(h, z0) {
   let ls = selectedProfileLeaves();
-  if (!ls.length) { toast('閉じたパスを選んでください（開いたパスは押し出せません）'); return; }
+  if (!ls.length) { toast('パスを選んでください'); return; }
   // 折り線でつながった面は、押し出さずに板の厚みにする（押し出すと折れなくなるため）。箱の面全部に同じ厚み
   const plates = ls.filter(isPlateFace);
   if (plates.length) {
@@ -42,20 +48,21 @@ function setExtrude(h, z0) {
   for (const it of ls) {
     const cur = it.x3d || { z0: 0, h: S.lastExH || X3D_DEFAULT_H };
     it.x3d = { ...cur, z0: isFinite(z0) ? z0 : cur.z0, h: isFinite(h) && h > 0 ? h : cur.h };
+    delete it.rev;   // 押し出すと回転体はやめる
   }
   S.lastExH = ls[0].x3d.h;
   render(); commit();
 }
 function removeExtrude() {
   const sel = leaves(selectedTops().map((t) => t.node));
-  const ls = sel.filter((it) => it.x3d), pl = sel.filter((it) => plateThick(it));
+  const ls = sel.filter((it) => it.x3d || it.rev), pl = sel.filter((it) => plateThick(it));
   if (!ls.length && !pl.length) return;
-  ls.forEach((it) => { delete it.x3d; });
+  ls.forEach((it) => { delete it.x3d; delete it.rev; });
   if (pl.length) setPlateThickness(0, pl, true);
   render(); commit();
 }
 // 表示されている押し出し（隠したもの・隠したレイヤーは除く）
-function visibleSolids() { return modelLeaves().filter(extrudeOf); }   // 図面レイヤーのものは除く
+function visibleSolids() { return modelLeaves().filter(solidOf); }   // 図面レイヤーのものは除く
 
 // ---- 断面を折れ線の輪郭にする（外形と穴を組にする） ----
 // 戻り値：[{ outer: [P...], holes: [[P...], ...] }]。外形は反時計回り、穴は時計回り（y を上向きにしたとき）
@@ -191,6 +198,7 @@ function triangulateCap(outer, holes) {
 }
 // 押し出したパス1つ → 三角形の一覧 [[x,y,z]×3]（3D の向き：X 右、Y 奥、Z 上。単位 mm）
 function solidTriangles(it) {
+  if (typeof isRevolve === 'function' && isRevolve(it)) return revolveTriangles(it);
   const ex = extrudeOf(it);
   if (!ex) return [];
   const z0 = ex.z0, z1 = ex.z0 + ex.h;
@@ -221,6 +229,17 @@ function solidTriangles(it) {
         const a0 = T(a, z0), b0 = T(b, z0), a1 = T(a, z1), b1 = T(b, z1);
         out.push([a0, b0, b1], [a0, b1, a1]);
       }
+    }
+  }
+  // 開いたパス（線）：線をそのまま引き上げた、厚みのない面（壁）
+  const flat = flatOnFloor(it);
+  const Tw = (p, z) => { if (flat) return [p.x, -p.y, z]; const w = solidPoint(it, p, z); return [w.x, -w.y, w.z]; };
+  for (const sb of it.subs) {
+    if (sb.closed || sb.nodes.length < 2) continue;
+    const pts = polyFromSub(sb);
+    for (let i = 0; i + 1 < pts.length; i++) {
+      const a0 = Tw(pts[i], z0), b0 = Tw(pts[i + 1], z0), a1 = Tw(pts[i], z1), b1 = Tw(pts[i + 1], z1);
+      out.push([a0, b0, b1], [a0, b1, a1]);
     }
   }
   return out;

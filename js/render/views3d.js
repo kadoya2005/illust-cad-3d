@@ -52,8 +52,7 @@ function initViews3d() {
 
 // 押し出し1つの形（三角形と輪郭線）。形が変わったときだけ作り直す
 function solidMesh(it) {
-  const ex = extrudeOf(it);
-  const key = JSON.stringify(it.subs) + it.rule + ex.z0 + ',' + ex.h + JSON.stringify(it.plane || null);   // 置き場所（回したとき）も
+  const key = JSON.stringify(it.subs) + it.rule + JSON.stringify(solidOf(it)) + JSON.stringify(it.plane || null);   // 置き場所（回したとき）も
   let m = V3.meshes.get(it.id);
   if (m && m.key === key) return m;
   if (m) { if (m.group.parent) m.group.parent.remove(m.group); disposeMesh(m); }   // 古いものを scene から外してから捨てる（残すと跡のように見える）
@@ -65,7 +64,7 @@ function solidMesh(it) {
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
   geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ color: 0xd9d9d9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1 });
+  const mat = new THREE.MeshLambertMaterial({ color: 0xd9d9d9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: isWall(it) ? THREE.DoubleSide : THREE.FrontSide });   // 厚みのない面は裏からも見える
   const mesh = new THREE.Mesh(geo, mat);
   mesh.userData.id = it.id;
   const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: 0x222222 }));
@@ -137,7 +136,7 @@ function renderViews() {
   if (document.body.classList.contains('no3d')) return;
   if (!initViews3d()) return;
   const solids = visibleSolids();
-  const flats = modelLeaves().filter((it) => !extrudeOf(it));   // 図面レイヤーのものは出さない
+  const flats = modelLeaves().filter((it) => !solidOf(it));   // 図面レイヤーのものは出さない
   const scene = V3.scene;
   // 立体：いま見えているものだけ置く（消えたものは片付ける）
   const live = new Set(solids.map((it) => it.id));
@@ -148,7 +147,7 @@ function renderViews() {
     if (m.group.parent !== scene) scene.add(m.group);
     const sel = selIds.has(it.id);
     m.mesh.visible = !S.outline;
-    m.mesh.material.color.set(it.fill || it.stroke || '#d9d9d9');   // 塗りがなければ線の色
+    m.mesh.material.color.set(isWall(it) ? it.fill || '#d9d9d9' : it.fill || it.stroke || '#d9d9d9');   // 塗りがなければ線の色（線を引き上げた面は、塗りがなければ灰色。線の黒だと形が見えない）
     m.mesh.material.emissive.set(0x000000);   // 選んでいても色は変えない（選択は輪郭の青で分かる）
     m.edges.material.color.set(sel ? 0x4f80ff : S.outline ? 0x111111 : 0x222222);
   }
@@ -220,7 +219,10 @@ function renderViews() {
     drawViewBox(v.id);   // 選んでいるものの枠
     if (typeof drawViewCube === 'function') drawViewCube(v.id);   // 右上のビューキューブ
     vw.label.textContent = v.name + (isRotated(v.id) ? '（回転中・ダブルクリックで戻る）' : '');
-    vw.hint.textContent = !solids.length && !FOLD_SHOW.size && v.id === 'viewFront' ? 'パスを選んで、パネルの「3D 押し出し」で高さを入れると、ここに立体が出ます' : '';
+    // まだ立体がないときの説明（正面図：立体の出し方、側面図：見る向きの変え方）
+    vw.hint.textContent = solids.length || FOLD_SHOW.size ? ''
+      : v.id === 'viewFront' ? 'パスを選んで「3D 押し出し」等で高さ・厚みを入れると、立体が表示されます。'
+      : 'シフト+スペース：立体を見る向きの変更。画面ダブルクリックでもとに戻ります。';
   }
 }
 
@@ -268,7 +270,7 @@ function hitFlat(id, q) {
   const vw = V3.views[id], r = vw.box.getBoundingClientRect();
   let best = null, bd = 5;
   for (const it of modelLeaves()) {
-    if (extrudeOf(it)) continue;
+    if (solidOf(it)) continue;
     for (const sb of it.subs) {
       if (sb.nodes.length < 2) continue;
       const pts = subWorldPts(it, sb).map((w) => {
@@ -317,7 +319,7 @@ function viewBox(id) {
   // ハンドル（伸び縮み・押し出し）が使えるのは、床に平らなものを真横から見ているときだけ
   const handles = sr.planar && editable(id);
   // 押し出せる面（閉じたパスで、まだ押し出していない平らなもの）を選んでいるか
-  const arrow = handles && (V3.arrowActive === id || y1 - y0 < 1) && sr.items.some((it) => !extrudeOf(it) && it.subs.some((sb) => sb.closed && sb.nodes.length >= 3));
+  const arrow = handles && (V3.arrowActive === id || y1 - y0 < 1) && sr.items.some((it) => !solidOf(it) && it.subs.some((sb) => sb.nodes.length >= (sb.closed ? 3 : 2)));   // 線も引き上げられる（面になる）
   return { x0, x1, y0, y1, ...sr, handles, arrow };
 }
 const EX_ARROW = 30;   // 押し出しの矢印の長さ（px）
@@ -511,7 +513,7 @@ const insideViewBox = (id, q) => { const b = viewBox(id); return !!b && q.x >= b
 // 回すのは、パスを置く平面（plane の o・u・v）だけ。2D の形と押し出しの高さはそのまま
 // 折りたたみの面（折った箱）は、まだ回さない
 const viewRight = (id) => (id === 'viewFront' ? [1, 0, 0] : [0, -1, 0]);   // 画面の右が 3D のどの向きか（上は z）
-const canRotate = (items) => items.length && !items.some((it) => it.fold || (typeof FOLD_SHOW !== 'undefined' && FOLD_SHOW.has(it.id)));
+const canRotate = (items) => items.length && !items.some((it) => it.rev || it.fold || (typeof FOLD_SHOW !== 'undefined' && FOLD_SHOW.has(it.id)));
 function hitViewRotate(id, q) {
   const b = viewBox(id);
   if (!b || !editable(id) || !canRotate(b.items)) return null;
@@ -588,7 +590,7 @@ function rotateViewXf(d, q, e) {
 // 吸着する高さ：ほかの立体の上と下、床（0）
 function snapHeights(exclude) {
   const hs = [0];
-  for (const it of visibleSolids()) if (!exclude.has(it.id) && flatOnFloor(it)) { const x = extrudeOf(it); hs.push(x.z0, x.z0 + x.h); }
+  for (const it of visibleSolids()) if (!exclude.has(it.id) && flatOnFloor(it)) { const x = extrudeOf(it); if (x) hs.push(x.z0, x.z0 + x.h); }
   return hs;
 }
 function snapZ(d, edges, dz, e) {
@@ -614,7 +616,7 @@ function startViewXf(id, kind, handle, q) {
   V3.arrowActive = handle === 'n' && vb && vb.arrow ? id : null;   // 矢印を引いている間は、立体の上に矢印を出したまま
   return {
     type: 'vxf', kind, handle, view: id, s: q, sr, moved: false,
-    subs: new Map(sr.items.map((it) => [it.id, clone(it.subs)])),   // 箱ごと動かすこともあるので、選んだものだけでなく対象全部
+    subs: Object.assign(new Map(sr.items.map((it) => [it.id, clone(it.subs)])), { revs: new Map(sr.items.filter((it) => it.rev).map((it) => [it.id, clone(it.rev)])) }),   // 箱ごと動かすこともあるので、選んだものだけでなく対象全部（回転体の軸も）
     x3d: new Map(sr.items.map((it) => [it.id, it.x3d ? { ...it.x3d } : null])),
     ft: new Map(sr.items.map((it) => [it.id, it.fold && it.fold.t > 0 ? it.fold.t : 0])),   // 板の厚み
     snaps: snapHeights(new Set(sr.items.map((it) => it.id))),
@@ -755,7 +757,7 @@ function moveViewXf(d, q, e) {
       // 折り線でつながった面は、押し出さずに板の厚みにする（つながった面全部）
       const plates = items.filter(isPlateFace);
       if (plates.length) setPlateThickness(dzc, plates, true);
-      for (const it of items) if (!isPlateFace(it) && it.subs.some((sb) => sb.closed && sb.nodes.length >= 2)) it.x3d = { ...(it.x3d || {}), z0: zMin, h: dzc };
+      for (const it of items) if (!isPlateFace(it) && it.subs.some((sb) => sb.nodes.length >= 2)) it.x3d = { ...(it.x3d || {}), z0: zMin, h: dzc };   // 線は厚みのない面（壁）になる
     }
     const nr = selRange();
     const w = ax === 'x' ? nr.bb.w : nr.bb.h;
@@ -821,6 +823,12 @@ for (const v of VIEWS) {
       grab(); drag = { type: 'pen' };
       viewPenDown(v.id, e, q);
       if (!S.drag) drag = null;
+      return;
+    }
+    // スポイト：クリックしたものの色と厚みを、選んでいるものに写す
+    if (effectiveTool(e) === 'eyedropper') {
+      const id = hitView(v.id, q.x, q.y) || hitFlat(v.id, q), f = id && findItem(id);
+      if (f) eyedropFrom(f.item, true);
       return;
     }
     if (S.drawing) endDrawing();
@@ -889,6 +897,8 @@ for (const v of VIEWS) {
   });
   el.addEventListener('pointermove', (e) => {
     const q = local(e);
+    // キーを離したのが伝わらなかったとき（Ctrl+G のあとなど）も、マウスを動かせば正しい状態に戻す
+    if (!drag && ((e.ctrlKey || e.metaKey) !== !!S.keys.ctrl || e.altKey !== !!S.keys.alt || e.shiftKey !== !!S.keys.shift)) refreshMods(e);
     if (!drag) { hoverView(v.id, q); return; }
     if (drag.type === 'pen') { viewPenMove(e, q); return; }
     // 折り線の上から動かし始めた：面を選んで、移動に切り替える
@@ -973,7 +983,7 @@ function updateViewsCursor() {
       : S.spaceDown ? (S.keys.shift ? ROTATE_CURSORS.ne : 'grab')
       : S.tool === 'hand' ? 'grab'
       : S.tool === 'rotView' ? ROTATE_CURSORS.ne
-      : hv === 'grab' ? 'grab' : hv && hv.startsWith('rot-') ? ROTATE3D_CURSORS[hv.slice(4)] : HANDLE_CURSORS[hv] || (S.tool === 'pen' && !S.keys.ctrl ? 'crosshair' : SELECT_CURSOR);
+      : hv === 'grab' ? 'grab' : hv && hv.startsWith('rot-') ? ROTATE3D_CURSORS[hv.slice(4)] : HANDLE_CURSORS[hv] || ((S.tool === 'pen' || S.tool === 'eyedropper') && !S.keys.ctrl ? 'crosshair' : SELECT_CURSOR);
   }
 }
 function hoverView(id, q) {

@@ -52,7 +52,7 @@ const VIEW_DIRS = { front: [0, -1, 0], top: [0, 0, -1], side: [-1, 0, 0] };
 let SHEET_CACHE = null;
 function modelEdges() {
   const items = modelLeaves();
-  const sig = JSON.stringify(items.map((it) => [it.id, it.subs, it.x3d, it.plane, it.fold && it.fold.base, it.fold && it.fold.t]));
+  const sig = JSON.stringify(items.map((it) => [it.id, it.subs, it.x3d, it.plane, it.fold && it.fold.base, it.fold && it.fold.t, it.rev]));
   if (SHEET_CACHE && SHEET_CACHE.sig === sig) return SHEET_CACHE;
   const out = { front: [], top: [], side: [] };
   const anchors = new Map();   // 3D の点 → どのアンカーか（寸法を形に付いてこさせるため）
@@ -63,7 +63,7 @@ function modelEdges() {
   };
   const push = (v, a, b) => { if (Math.hypot(...proj2(v, a).map((c, i) => c - proj2(v, b)[i])) > 1e-6) out[v].push([a, b]); };
   for (const it of items) {
-    if (extrudeOf(it)) {
+    if (solidOf(it)) {
       it.subs.forEach((sb, s) => sb.nodes.forEach((n, i) => { for (const z of [0, 1]) { const w = anchorWorld({ id: it.id, s, i, z }, it); if (w) anchors.set(vkey(w), { id: it.id, s, i, z }); } }));
       // 三角形を、同じ位置の頂点でつなぐ
       const tris = solidTriangles(it).map((t) => t.map((p) => [p[0], -p[1], p[2]]));

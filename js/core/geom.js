@@ -57,7 +57,12 @@ function mapNode(n, f) {
   if (n.hout) n.hout = f(n.hout);
   n.x = r.x; n.y = r.y;
 }
-function mapItem(it, f) { it.subs.forEach((sb) => sb.nodes.forEach((n) => mapNode(n, f))); }
+function mapItem(it, f) {
+  it.subs.forEach((sb) => sb.nodes.forEach((n) => mapNode(n, f)));
+  if (it.rev && it.rev.mode === 'abs') it.rev = { ...it.rev, a: f(it.rev.a), b: f(it.rev.b) };   // 回転体の軸も一緒に
+}
+// 回転体の軸を、パスと一緒に平行移動
+function moveRev(it, dx, dy) { if (it.rev && it.rev.mode === 'abs') it.rev = { ...it.rev, a: P(it.rev.a.x + dx, it.rev.a.y + dy), b: P(it.rev.b.x + dx, it.rev.b.y + dy) }; }
 
 function reverseSub(sb) {
   sb.nodes.reverse();

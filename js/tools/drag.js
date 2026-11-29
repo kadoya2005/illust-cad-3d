@@ -56,6 +56,7 @@ function dragMove(e, p) {
       f.item.subs = clone(subs);
       const set = S.sel.get(id);
       f.item.subs.forEach((sb, s) => sb.nodes.forEach((n, i) => { if (d.nodesOnly && !(set && set.has(key(s, i)))) return; moveNode(n, dx, dy); }));
+      if (d.orig.revs && d.orig.revs.has(id)) { f.item.rev = clone(d.orig.revs.get(id)); if (!d.nodesOnly) moveRev(f.item, dx, dy); }
     }
   };
   place();

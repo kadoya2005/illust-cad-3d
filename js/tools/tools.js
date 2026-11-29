@@ -266,13 +266,7 @@ const Tools = {
   eyedropper: {
     down(e, p) {
       const h = hitItem(p);
-      if (!h) return;
-      const src = h.it;
-      const targets = selectedItems().filter((it) => it !== src);
-      S.fill = src.fill; S.stroke = src.stroke; S.sw = src.sw;
-      for (const it of targets) { it.fill = src.fill; it.stroke = src.stroke; it.sw = src.sw; }
-      if (!targets.length) S.sel.clear();
-      renderArt(); commit();
+      if (h) eyedropFrom(h.it, false);
     },
   },
 
@@ -298,3 +292,21 @@ const Tools = {
     up(e, p, sp) { zoomStep(e.altKey ? -1 : 1, sp); },
   },
 };
+
+// スポイト：src の塗りと線を、選んでいるものに写す（何も選んでいなければ、次に描くものの色にする）
+//   withThick（正面図・側面図で使ったとき）：厚み（押し出しの高さ・板の厚み）も写す。厚みのないものからは、厚みは写さない
+function eyedropFrom(src, withThick) {
+  const targets = selectedItems().filter((it) => it !== src);
+  S.fill = src.fill; S.stroke = src.stroke; S.sw = src.sw;
+  for (const it of targets) { it.fill = src.fill; it.stroke = src.stroke; it.sw = src.sw; }
+  const ex = withThick ? extrudeOf(src) : null;
+  if (ex && targets.length) {
+    const plates = targets.filter(isPlateFace);
+    if (plates.length) setPlateThickness(ex.h, plates, true);   // 折りたたみの面は板の厚みに（折れるまま）
+    for (const it of targets) if (!isPlateFace(it) && it.subs.some((sb) => sb.nodes.length >= 2)) it.x3d = { z0: it.x3d ? it.x3d.z0 : 0, h: ex.h };
+    S.lastExH = ex.h;
+  }
+  if (withThick && targets.length) toast(ex ? `色と厚み ${r2(ex.h)} mm を写しました` : '色を写しました（クリックしたものには厚みがありません）');
+  if (!targets.length) S.sel.clear();
+  render(); commit(); updateUI();
+}

@@ -2,8 +2,8 @@
 // イラレCAD：編集の操作（変形・重ね順・グループ・パスファインダー・色・貼り付けなど）
 
 // ================= 編集の基本操作 =================
-function snapshotSel() { const m = new Map(); for (const it of selectedItems()) m.set(it.id, clone(it.subs)); return m; }
-function restoreFrom(orig) { for (const [id, subs] of orig) { const f = findItem(id); if (f) f.item.subs = clone(subs); } }
+function snapshotSel() { const m = new Map(); m.revs = new Map(); for (const it of selectedItems()) { m.set(it.id, clone(it.subs)); if (it.rev) m.revs.set(it.id, clone(it.rev)); } return m; }   // 回転体の軸も覚える
+function restoreFrom(orig) { for (const [id, subs] of orig) { const f = findItem(id); if (!f) continue; f.item.subs = clone(subs); if (orig.revs && orig.revs.has(id)) f.item.rev = clone(orig.revs.get(id)); } }
 
 function duplicateSelection() {
   const tops = selectedTops();
@@ -90,6 +90,7 @@ function nudge(dx, dy, dup) {
   for (const it of selectedItems()) {
     const set = S.sel.get(it.id);
     it.subs.forEach((sb, s) => sb.nodes.forEach((n, i) => { if (nodeMode && !set.has(key(s, i))) return; moveNode(n, dx, dy); }));
+    if (!nodeMode) moveRev(it, dx, dy);
   }
   S.lastTransform = { kind: 'move', prm: { dx, dy }, copy: !!dup, origin: null };
   render(); commit();
@@ -253,6 +254,13 @@ function pathfinder(op) {
   const at = last.index - tops.filter((t) => t.parent === last.parent && t.index < last.index).length;
   for (let k = tops.length - 1; k >= 0; k--) tops[k].parent.splice(tops[k].index, 1);
   const made = res.map((r) => ({ id: uid(), subs: r.subs, fill: r.style.fill, stroke: r.style.stroke, sw: r.style.sw, rule: 'nonzero', hidden: false, locked: false }));
+  // 厚み（押し出し）も引き継ぐ：床に置いた立体だけ。前面オブジェクトで型抜きは後ろのものの厚み、ほかは全部の立体の底から上まで
+  const xs = (op === 'minusFront' ? leaves([tops[0].node]) : op === 'minusBack' ? leaves([last.node]) : tops.flatMap((t) => leaves([t.node])))
+    .filter((it) => it.x3d && it.x3d.h > 0 && !it.plane).map((it) => it.x3d);
+  if (xs.length) {
+    const z0 = Math.min(...xs.map((x) => x.z0)), z1 = Math.max(...xs.map((x) => x.z0 + x.h));
+    made.forEach((it) => { if (it.subs.some((sb) => sb.closed)) it.x3d = { z0, h: z1 - z0 }; });
+  }
   const node = (op === 'divide' || op === 'trim') && made.length > 1 ? { type: 'group', id: uid(), name: '', children: made, hidden: false, locked: false } : null;
   last.parent.splice(at, 0, ...(node ? [node] : made));
   S.sel.clear();
@@ -314,7 +322,7 @@ function pasteItems(nodes, mode) {
     if (bb) {
       const c = toDoc(stageCenter());
       const dx = c.x - (bb.x + bb.w / 2), dy = c.y - (bb.y + bb.h / 2);
-      leaves(copies).forEach((it) => it.subs.forEach((sb) => sb.nodes.forEach((n) => moveNode(n, dx, dy))));
+      leaves(copies).forEach((it) => { it.subs.forEach((sb) => sb.nodes.forEach((n) => moveNode(n, dx, dy))); moveRev(it, dx, dy); });
     }
   }
   if (at === null) at = arr.length;
@@ -331,7 +339,7 @@ function alignRef(tops) {
   if (S.alignTo === 'key' && S.keyId) { const t = tops.find((x) => x.node.id === S.keyId); if (t) return Geo.bbox(leaves([t.node])); }
   return Geo.bbox(selectedItems());
 }
-function moveTop(t, dx, dy) { if (dx || dy) leaves([t.node]).forEach((it) => it.subs.forEach((sb) => sb.nodes.forEach((n) => moveNode(n, dx, dy)))); }
+function moveTop(t, dx, dy) { if (dx || dy) leaves([t.node]).forEach((it) => { it.subs.forEach((sb) => sb.nodes.forEach((n) => moveNode(n, dx, dy))); moveRev(it, dx, dy); }); }
 // how：left / hcenter / right / top / vcenter / bottom
 function alignObjects(how) {
   const tops = selectedTops();
