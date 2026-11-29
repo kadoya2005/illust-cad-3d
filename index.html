@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>イラレCAD</title>
-<link rel="stylesheet" href="style.css?v=42">
+<link rel="stylesheet" href="style.css?v=43">
 </head>
 <body>
 <header id="topbar">
@@ -117,6 +117,7 @@
     <h2>折りたたみ <span class="note">試作</span></h2>
     <div class="grid2 ex3d">
       <label title="選んだ面を、つながっている面に対して何度起こすか（上へ ＋）">角度 °</label><input type="number" id="inFoldDeg" step="any" min="-180" max="180">
+      <label title="板の厚み（mm）。つながった面全部に付く。面の表の側（折った箱の内側）に付き、厚みを付けても折れる">板の厚み</label><input type="number" id="inFoldT" step="any" min="0" placeholder="なし">
     </div>
     <div class="row ex3dBtns">
       <button id="btnFold90" title="選んだ面を 90° 起こす">90°</button>
@@ -124,6 +125,7 @@
       <button id="btnUnfoldAll" title="全部の面を開いて、展開図に戻す">全部開く</button>
     </div>
     <div class="row ex3dBtns">
+      <button id="btnToPlate" title="押し出した面を、折れる板に戻す（押し出しの高さが板の厚みになる）">板にする</button>
       <button id="btnPlanFolded" title="平面図を、展開図か、組み立てた形（真上から見たところ）か切り替える">平面図：展開図</button>
     </div>
     <div class="note" id="foldNote"></div>
@@ -243,44 +245,44 @@
   ui     … マウス・キーボード・パネル・ダイアログ
   io     … ファイルとクリップボード
 -->
-<script src="js/vendor/paper-core.min.js?v=42"></script>
-<script src="js/vendor/clipper.js?v=42"></script>
-<script src="js/vendor/three.min.js?v=42"></script>
-<script src="js/core/geom.js?v=42"></script>
-<script src="js/core/curvelen.js?v=42"></script>
-<script src="js/core/config.js?v=42"></script>
-<script src="js/core/plane.js?v=42"></script>
-<script src="js/core/state.js?v=42"></script>
-<script src="js/core/document.js?v=42"></script>
-<script src="js/core/selection.js?v=42"></script>
-<script src="js/core/history.js?v=42"></script>
-<script src="js/core/prefs.js?v=42"></script>
-<script src="js/core/snap.js?v=42"></script>
-<script src="js/core/pathfinder.js?v=42"></script>
-<script src="js/core/offset.js?v=42"></script>
-<script src="js/core/solids.js?v=42"></script>
-<script src="js/core/fold.js?v=42"></script>
-<script src="js/core/drawing.js?v=42"></script>
-<script src="js/io/svgio.js?v=42"></script>
-<script src="js/render/view.js?v=42"></script>
-<script src="js/render/hittest.js?v=42"></script>
-<script src="js/render/views3d.js?v=42"></script>
-<script src="js/core/edit.js?v=42"></script>
-<script src="js/tools/drag.js?v=42"></script>
-<script src="js/tools/transform.js?v=42"></script>
-<script src="js/tools/shapes.js?v=42"></script>
-<script src="js/tools/tools.js?v=42"></script>
-<script src="js/tools/dim.js?v=42"></script>
-<script src="js/ui/dialogs.js?v=42"></script>
-<script src="js/ui/mouse.js?v=42"></script>
-<script src="js/ui/keyboard.js?v=42"></script>
-<script src="js/io/clipboard.js?v=42"></script>
-<script src="js/io/files.js?v=42"></script>
-<script src="js/io/stl.js?v=42"></script>
-<script src="js/ui/panels.js?v=42"></script>
-<script src="js/ui/help.js?v=42"></script>
-<script src="js/ui/split.js?v=42"></script>
-<script src="js/app.js?v=42"></script>
-<script src="js/dev/tests.js?v=42"></script>
+<script src="js/vendor/paper-core.min.js?v=43"></script>
+<script src="js/vendor/clipper.js?v=43"></script>
+<script src="js/vendor/three.min.js?v=43"></script>
+<script src="js/core/geom.js?v=43"></script>
+<script src="js/core/curvelen.js?v=43"></script>
+<script src="js/core/config.js?v=43"></script>
+<script src="js/core/plane.js?v=43"></script>
+<script src="js/core/state.js?v=43"></script>
+<script src="js/core/document.js?v=43"></script>
+<script src="js/core/selection.js?v=43"></script>
+<script src="js/core/history.js?v=43"></script>
+<script src="js/core/prefs.js?v=43"></script>
+<script src="js/core/snap.js?v=43"></script>
+<script src="js/core/pathfinder.js?v=43"></script>
+<script src="js/core/offset.js?v=43"></script>
+<script src="js/core/solids.js?v=43"></script>
+<script src="js/core/fold.js?v=43"></script>
+<script src="js/core/drawing.js?v=43"></script>
+<script src="js/io/svgio.js?v=43"></script>
+<script src="js/render/view.js?v=43"></script>
+<script src="js/render/hittest.js?v=43"></script>
+<script src="js/render/views3d.js?v=43"></script>
+<script src="js/core/edit.js?v=43"></script>
+<script src="js/tools/drag.js?v=43"></script>
+<script src="js/tools/transform.js?v=43"></script>
+<script src="js/tools/shapes.js?v=43"></script>
+<script src="js/tools/tools.js?v=43"></script>
+<script src="js/tools/dim.js?v=43"></script>
+<script src="js/ui/dialogs.js?v=43"></script>
+<script src="js/ui/mouse.js?v=43"></script>
+<script src="js/ui/keyboard.js?v=43"></script>
+<script src="js/io/clipboard.js?v=43"></script>
+<script src="js/io/files.js?v=43"></script>
+<script src="js/io/stl.js?v=43"></script>
+<script src="js/ui/panels.js?v=43"></script>
+<script src="js/ui/help.js?v=43"></script>
+<script src="js/ui/split.js?v=43"></script>
+<script src="js/app.js?v=43"></script>
+<script src="js/dev/tests.js?v=43"></script>
 </body>
 </html>

@@ -106,7 +106,7 @@ function updateUI() {
   $('btnOffset').disabled = !items.length;
   // 3D 押し出し：選んだものの値（ばらばらなら空欄）
   const prof = selectedProfileLeaves();
-  const exs = prof.map((it) => it.x3d || null);
+  const exs = prof.map((it) => it.x3d || (plateThick(it) ? extrudeOf(it) : null));
   const same = (f) => (exs.length && exs.every((e) => e && f(e) === f(exs[0])) ? r2(f(exs[0])) : '');
   for (const [id, f] of [['inExH', (e) => e.h], ['inExZ', (e) => e.z0]]) {
     const el = $(id);
@@ -122,9 +122,17 @@ function updateUI() {
   fd.disabled = !can;
   if (document.activeElement !== fd) fd.value = degs.length && degs.every((d) => d === degs[0]) ? r2(degs[0]) : '';
   $('btnFold90').disabled = $('btnFold0').disabled = !can;
+  // 板の厚み：選んだ面につながった面全部の値（ばらばらなら空欄）
+  const selLeaves = leaves(selectedTops().map((x) => x.node));
+  const pfs = selLeaves.some(isPlateFace) ? plateFacesOf(selLeaves) : [];
+  const ts = pfs.map((f) => plateThick(f));
+  const ft = $('inFoldT');
+  ft.disabled = !pfs.length;
+  if (document.activeElement !== ft) ft.value = ts.length && ts.every((t) => t === ts[0]) && ts[0] > 0 ? r2(ts[0]) : '';
+  $('btnToPlate').disabled = !plateCandidates().length;
   $('btnPlanFolded').textContent = S.planFolded ? '平面図：組み立て' : '平面図：展開図';
   $('btnPlanFolded').classList.toggle('on', !!S.planFolded);
-  $('foldNote').textContent = oh ? '折り線（オレンジ）を選んでいます。正面図・側面図でほかの線をつかむと、その側が折れます' : fs.movable.length ? '' : fs.roots.length ? '土台の面です（動きません）' : fs.alone.length ? 'ほかの面と辺がつながっていません' : '正面図・側面図で折り線をクリックするとオレンジになります';
+  $('foldNote').textContent = oh ? '折り線（オレンジ）の両側のつまみか、ほかの線をつかむと、その側が折れます' : fs.movable.length ? '' : fs.roots.length ? '土台の面です（動きません）' : fs.alone.length ? 'ほかの面と辺がつながっていません' : '面を 1 枚選ぶか、折り線をクリックするとオレンジになります';
   const flags = [];
   if (S.smart) flags.push('スマートガイド');
   if (S.snapGrid) flags.push('グリッドにスナップ');
@@ -267,6 +275,8 @@ $('btnExtrude').addEventListener('click', () => setExtrude(parseFloat($('inExH')
 $('inFoldDeg').addEventListener('change', () => { const v = parseFloat($('inFoldDeg').value); if (isFinite(v)) setFold(v); else updateUI(); });
 $('btnFold90').addEventListener('click', () => setFold(90));
 $('btnFold0').addEventListener('click', () => setFold(0));
+$('inFoldT').addEventListener('change', () => { const v = parseFloat($('inFoldT').value); setPlateThickness(v > 0 ? v : 0); updateUI(); });
+$('btnToPlate').addEventListener('click', convertToPlates);
 $('btnUnfoldAll').addEventListener('click', unfoldAll);
 $('btnPlanFolded').addEventListener('click', togglePlanFolded);
 $('btnUnextrude').addEventListener('click', removeExtrude);

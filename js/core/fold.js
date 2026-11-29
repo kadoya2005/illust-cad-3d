@@ -218,6 +218,53 @@ function applyFolds() {
   FOLD_HINGES = g.hinges;
   // 選んでいた折り線がなくなったら外す
   if (S.foldHinge && !findHinge(S.foldHinge)) S.foldHinge = null;
+  autoFoldHinge();
+}
+// 面を 1 枚だけ選んだら、その面を折る折り線（土台の側の面とのあいだ）をオレンジにする。つまみですぐ折れる
+//   選ぶものが変わったときだけ決め直す（そのあと別の折り線をクリックしたら、そちらを使う）
+let FOLD_AUTO_SIG = null;
+function autoFoldHinge() {
+  const sig = [...S.sel.keys()].join();
+  if (sig === FOLD_AUTO_SIG) return;
+  FOLD_AUTO_SIG = sig;
+  const ls = S.sel.size ? leaves(selectedTops().map((t) => t.node)) : [];
+  const fi = ls.length === 1 && FOLD_INFO.get(ls[0].id);
+  const h = fi && findHinge(hingeKey(ls[0], fi.parent));
+  if (h) { S.foldHinge = hingeKey(h.A, h.B); S.foldHingeAuto = true; }
+  else if (S.foldHingeAuto) { S.foldHinge = null; S.foldHingeAuto = false; }
+}
+
+// ---- 板の厚み（it.fold.t） ----
+// 折り線でほかの面とつながっている面か（板の厚みを付けられる）
+const isPlateFace = (it) => isFoldFace(it) && FOLD_SHOW.has(it.id);
+// items を含む、つながった面の全部（箱の面全部）
+function plateFacesOf(items) {
+  const ids = new Set(items.map((it) => it.id)), out = [];
+  for (const t of foldTrees()) if (t.comp.length > 1 && t.comp.some((f) => ids.has(f.id))) out.push(...t.comp);
+  return out;
+}
+// 板の厚みを付ける（0 で外す）。つながった面全部に同じ厚み。quiet：描き直し・記録は呼ぶ側で
+function setPlateThickness(t, items, quiet) {
+  const fs = plateFacesOf(items || leaves(selectedTops().map((x) => x.node)));
+  if (!fs.length) { if (!quiet) toast('折り線でつながった面を選んでください'); return false; }
+  for (const f of fs) {
+    if (t > 0) f.fold = { ...(f.fold || {}), t };
+    else if (f.fold && 't' in f.fold) { const { t: _, ...rest } = f.fold; f.fold = rest; }
+  }
+  if (t > 0) S.lastExH = t;
+  if (!quiet) { render(); commit(); }
+  return true;
+}
+// 押し出してしまった面を、折れる板に戻す（押し出しの高さ → 板の厚み）
+const plateCandidates = () => leaves(selectedTops().map((x) => x.node)).filter((it) => it.x3d && it.x3d.h > 0 && (!it.plane || it.fold) && it.subs[0] && it.subs[0].closed && it.subs[0].nodes.length >= 3);
+function convertToPlates() {
+  const ls = plateCandidates();
+  if (!ls.length) { toast('押し出した面を選んでください'); return; }
+  for (const it of ls) { it.fold = { ...(it.fold || {}), t: it.x3d.h }; delete it.x3d; }
+  render();
+  const joined = ls.filter((it) => FOLD_SHOW.has(it.id)).length;
+  toast(`${ls.length} 枚を板にしました（押し出しの高さ → 板の厚み）。` + (joined ? '辺がつながった面は、そのまま折れます' : 'ほかの面と辺がつながると折れます'));
+  commit(); updateUI();
 }
 const hingeKey = (A, B) => (A.id < B.id ? A.id + '|' + B.id : B.id + '|' + A.id);
 function findHinge(key) { return FOLD_HINGES.find((h) => hingeKey(h.A, h.B) === key) || null; }
@@ -249,7 +296,7 @@ function setFold(deg) {
 // 全部開く（展開図に戻す。土台も床に戻す）
 function unfoldAll() {
   let n = 0;
-  for (const it of leaves(doc.layers.flatMap((L) => L.items))) if (it.fold && (Object.keys(it.fold.h || {}).length || it.fold.base)) { it.fold = {}; n++; }
+  for (const it of leaves(doc.layers.flatMap((L) => L.items))) if (it.fold && (Object.keys(it.fold.h || {}).length || it.fold.base)) { it.fold = it.fold.t > 0 ? { t: it.fold.t } : {}; n++; }   // 板の厚みは残す
   if (!n) return;
   render(); commit();
 }

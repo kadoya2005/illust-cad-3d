@@ -36,12 +36,15 @@ stage.addEventListener('pointerdown', (e) => {
     }
   }
   // 選択ツールで折り線をクリックすると、その折り線もオレンジにする（面はいつもどおり選ばれる）
+  let hingeHit = null;
   if (SEL_TOOLS.has(t) && typeof FOLD_HINGES !== 'undefined') {
-    let best = null, bd = tol();
-    for (const h of FOLD_HINGES) { const [a, b] = planHingePts(h); const d = segDist(p, a, b); if (d < bd) { bd = d; best = h; } }
-    if (best) S.foldHinge = hingeKey(best.A, best.B);
+    let bd = tol();
+    for (const h of FOLD_HINGES) { const [a, b] = planHingePts(h); const d = segDist(p, a, b); if (d < bd) { bd = d; hingeHit = h; } }
+    if (hingeHit) { S.foldHinge = hingeKey(hingeHit.A, hingeHit.B); S.foldHingeAuto = false; }
   }
   Tools[t].down(e, p, sp);
+  // 面を選ぶと自動でその面の折り線がオレンジになるが、折り線そのものをクリックしたときはそちらを使う
+  if (hingeHit) { S.foldHinge = hingeKey(hingeHit.A, hingeHit.B); S.foldHingeAuto = false; FOLD_AUTO_SIG = [...S.sel.keys()].join(); render(); }
   drawOverlay(); updateCursor();
 });
 stage.addEventListener('pointermove', (e) => {

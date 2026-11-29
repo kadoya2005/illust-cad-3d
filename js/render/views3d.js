@@ -52,7 +52,8 @@ function initViews3d() {
 
 // 押し出し1つの形（三角形と輪郭線）。形が変わったときだけ作り直す
 function solidMesh(it) {
-  const key = JSON.stringify(it.subs) + it.rule + it.x3d.z0 + ',' + it.x3d.h + JSON.stringify(it.plane || null);   // 置き場所（回したとき）も
+  const ex = extrudeOf(it);
+  const key = JSON.stringify(it.subs) + it.rule + ex.z0 + ',' + ex.h + JSON.stringify(it.plane || null);   // 置き場所（回したとき）も
   let m = V3.meshes.get(it.id);
   if (m && m.key === key) return m;
   if (m) { if (m.group.parent) m.group.parent.remove(m.group); disposeMesh(m); }   // 古いものを scene から外してから捨てる（残すと跡のように見える）
@@ -586,7 +587,7 @@ function rotateViewXf(d, q, e) {
 // 吸着する高さ：ほかの立体の上と下、床（0）
 function snapHeights(exclude) {
   const hs = [0];
-  for (const it of visibleSolids()) if (!exclude.has(it.id) && flatOnFloor(it)) hs.push(it.x3d.z0, it.x3d.z0 + it.x3d.h);
+  for (const it of visibleSolids()) if (!exclude.has(it.id) && flatOnFloor(it)) { const x = extrudeOf(it); hs.push(x.z0, x.z0 + x.h); }
   return hs;
 }
 function snapZ(d, edges, dz, e) {
@@ -614,6 +615,7 @@ function startViewXf(id, kind, handle, q) {
     type: 'vxf', kind, handle, view: id, s: q, sr, moved: false,
     subs: new Map(sr.items.map((it) => [it.id, clone(it.subs)])),   // 箱ごと動かすこともあるので、選んだものだけでなく対象全部
     x3d: new Map(sr.items.map((it) => [it.id, it.x3d ? { ...it.x3d } : null])),
+    ft: new Map(sr.items.map((it) => [it.id, it.fold && it.fold.t > 0 ? it.fold.t : 0])),   // 板の厚み
     snaps: snapHeights(new Set(sr.items.map((it) => it.id))),
   };
 }
@@ -688,6 +690,7 @@ function moveViewXf(d, q, e) {
   const { bb, zMin, zMax, items } = d.sr;
   restoreFrom(d.subs);
   for (const it of items) { const o = d.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; }
+  restorePlateT(d);
   let tip = '';
   if (d.kind === 'move') {
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
@@ -740,18 +743,34 @@ function moveViewXf(d, q, e) {
     }
     if (aZ != null) {
       for (const it of items) {
+        const t = d.ft.get(it.id);
+        if (t && !it.x3d) { const z0 = aZ + (0 - aZ) * kz, z1 = aZ + (t - aZ) * kz; it.fold = { ...it.fold, t: Math.max(0.1, Math.abs(z1 - z0)) }; continue; }   // 板の厚み（板は面から動かない）
         if (!it.x3d) continue;
         const z0 = aZ + (it.x3d.z0 - aZ) * kz, z1 = aZ + (it.x3d.z0 + it.x3d.h - aZ) * kz;
         it.x3d = { ...it.x3d, z0: Math.min(z0, z1), h: Math.max(0.1, Math.abs(z1 - z0)) };
       }
     }
-    if (create) for (const it of items) if (it.subs.some((sb) => sb.closed && sb.nodes.length >= 2)) it.x3d = { ...(it.x3d || {}), z0: zMin, h: dzc };
+    if (create) {
+      // 折り線でつながった面は、押し出さずに板の厚みにする（つながった面全部）
+      const plates = items.filter(isPlateFace);
+      if (plates.length) setPlateThickness(dzc, plates, true);
+      for (const it of items) if (!isPlateFace(it) && it.subs.some((sb) => sb.closed && sb.nodes.length >= 2)) it.x3d = { ...(it.x3d || {}), z0: zMin, h: dzc };
+    }
     const nr = selRange();
     const w = ax === 'x' ? nr.bb.w : nr.bb.h;
     tip = `${ax === 'x' ? '幅' : '奥行き'} ${r2(w)} mm　高さ ${r2(nr.zMax - nr.zMin)} mm`;
   }
   d.tip = tip + (d.snapZ != null ? '　（吸着）' : '');
   render(); updateUI();
+}
+// 板の厚みを、ドラッグを始めたときの値に戻す（つながった面全部。押し出しの矢印で厚みを付けたときも）
+function restorePlateT(d) {
+  if (!d.ft) return;
+  for (const f of plateFacesOf(d.sr.items)) {
+    if (!d.ft.has(f.id)) continue;
+    const t = d.ft.get(f.id);
+    if (t > 0) f.fold = { ...f.fold, t }; else if (f.fold && 't' in f.fold) { const { t: _, ...r } = f.fold; f.fold = r; }
+  }
 }
 function endViewXf(d) {
   V3.hold = null;
@@ -908,7 +927,7 @@ for (const v of VIEWS) {
     if (cancel) {
       // 途中で中断された（ほかの窓に切り替わった、など）：元に戻して終わる
       if (drag.type === 'fold' && drag.undo) restoreFolds(drag.undo);
-      if (drag.type === 'vxf' && drag.moved) { if (drag.kind === 'move3d' || drag.kind === 'rotate') moveViewXf3dReset(drag); else { restoreFrom(drag.subs); for (const it of drag.sr.items) { const o = drag.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; } } }
+      if (drag.type === 'vxf' && drag.moved) { if (drag.kind === 'move3d' || drag.kind === 'rotate') moveViewXf3dReset(drag); else { restoreFrom(drag.subs); for (const it of drag.sr.items) { const o = drag.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; } restorePlateT(drag); } }
       if (drag.type === 'pen') endViewPen(e, local(e));
       V3.hold = null; V3.grabLine = null; V3.handleActive = null; showTip(v.id, null, '');
       drag = null; render(); updateUI(); updateCursor();
@@ -918,6 +937,7 @@ for (const v of VIEWS) {
     if (drag.type === 'hingeOrMove') {   // 動かさずに離した：折り線をオレンジに（もう一度で外す）
       const k = hingeKey(drag.hh.A, drag.hh.B);
       S.foldHinge = S.foldHinge === k ? null : k;
+      S.foldHingeAuto = false;
       V3.grabLine = null;
       render(); updateUI();
     }

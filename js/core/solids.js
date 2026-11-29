@@ -9,7 +9,15 @@ const X3D_DEFAULT_H = 10;   // 押し出すときの最初の高さ（mm）
 // 押し出し：床に平行なパスと、傾いた平面のパス（回した立体・正面図や側面図に描いたパス）。折りたたみの面は、折っているあいだは押し出さない
 //   床に平行なもの：z0 は床からの高さ（いままでどおり。plane.o の高さは使わない）
 //   傾いたもの：z0 は、その平面から法線（u×v）の向きへの距離。立体は z0〜z0+h
-const extrudeOf = (it) => (it && !isGroup(it) && it.x3d && it.x3d.h > 0 && (flatOnFloor(it) || !it.fold) ? it.x3d : null);
+//   折りたたみの面の板の厚み（it.fold.t）も、ここで押し出しとして返す：面から表の側（法線の向き。折った箱の内側）へ 0〜t
+//   面の位置・角度は変えないので、厚みを付けても折れる（折る計算は厚み 0 の面のまま）
+const plateThick = (it) => (it && !isGroup(it) && it.fold && it.fold.t > 0 && !(it.x3d && it.x3d.h > 0) && typeof isFoldFace === 'function' && isFoldFace(it) ? it.fold.t : 0);
+function extrudeOf(it) {
+  if (!it || isGroup(it)) return null;
+  if (it.x3d && it.x3d.h > 0 && (flatOnFloor(it) || !it.fold)) return it.x3d;
+  const t = plateThick(it);
+  return t ? { z0: 0, h: t, plate: true } : null;
+}
 // 押し出しの 3D の点：パスの 2D の点 p と、押し出しの向きの位置 z（床なら高さ、傾いたものは z0 からの距離を含めた値）
 function solidPoint(it, p, z) {
   if (flatOnFloor(it)) return { x: p.x, y: p.y, z };
@@ -22,8 +30,15 @@ function selectedProfileLeaves() {
 }
 // 押し出す（高さ・底の高さのどちらかだけ変えるときは、もう一方に undefined を渡す）
 function setExtrude(h, z0) {
-  const ls = selectedProfileLeaves();
+  let ls = selectedProfileLeaves();
   if (!ls.length) { toast('閉じたパスを選んでください（開いたパスは押し出せません）'); return; }
+  // 折り線でつながった面は、押し出さずに板の厚みにする（押し出すと折れなくなるため）。箱の面全部に同じ厚み
+  const plates = ls.filter(isPlateFace);
+  if (plates.length) {
+    ls = ls.filter((it) => !isPlateFace(it));
+    if (isFinite(h) && h > 0) { setPlateThickness(h, plates, true); toast(`折りたたみの面なので、板の厚み ${r2(h)} mm にしました（折れるまま）`); }
+    if (!ls.length) { render(); commit(); return; }
+  }
   for (const it of ls) {
     const cur = it.x3d || { z0: 0, h: S.lastExH || X3D_DEFAULT_H };
     it.x3d = { ...cur, z0: isFinite(z0) ? z0 : cur.z0, h: isFinite(h) && h > 0 ? h : cur.h };
@@ -32,9 +47,11 @@ function setExtrude(h, z0) {
   render(); commit();
 }
 function removeExtrude() {
-  const ls = leaves(selectedTops().map((t) => t.node)).filter((it) => it.x3d);
-  if (!ls.length) return;
+  const sel = leaves(selectedTops().map((t) => t.node));
+  const ls = sel.filter((it) => it.x3d), pl = sel.filter((it) => plateThick(it));
+  if (!ls.length && !pl.length) return;
   ls.forEach((it) => { delete it.x3d; });
+  if (pl.length) setPlateThickness(0, pl, true);
   render(); commit();
 }
 // 表示されている押し出し（隠したもの・隠したレイヤーは除く）

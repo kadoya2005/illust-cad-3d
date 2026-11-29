@@ -274,6 +274,38 @@
       const ci = CurveLen.circleOf(c);
       return !!r5 && near(r5.r, 5, 0.01) && !!ci && near(ci.r * 2, 20, 0.02) && !CurveLen.circleOf(e) && !CurveLen.arcFit(CurveLen.seg(e, 0));
     }],
+    ['板の厚み：箱の面に厚み 2mm を付けても折り線は 5 本のまま。折ると内側に付き、角度を変えても厚みは残る', () => {
+      useDoc(cube()); render();
+      S.sel.clear(); S.sel.set('front', new Set());
+      setPlateThickness(2);
+      const all = ['bottom', 'back', 'lid', 'front', 'left', 'right'];
+      const ok1 = FOLD_HINGES.length === 5 && all.every((id) => F(id).fold.t === 2 && !F(id).x3d);
+      foldCube();
+      const ys = solidTriangles(F('front')).flat().map((p) => -p[1]);
+      const zs = solidTriangles(F('bottom')).flat().map((p) => p[2]);
+      setHingeDeg(F('bottom'), F('front'), 45); render();
+      return ok1 && visibleSolids().length === 6 && near(Math.min(...ys), 148) && near(Math.max(...ys), 150) && near(Math.min(...zs), 0) && near(Math.max(...zs), 2)
+        && FOLD_HINGES.length === 5 && F('front').fold.t === 2;
+    }],
+    ['板の厚み：つながった面に「高さ」を入れると押し出しではなく板の厚み。押し出した面は「板にする」で戻る', () => {
+      useDoc(cube()); render();
+      S.sel.clear(); S.sel.set('lid', new Set());
+      setExtrude(3, undefined);
+      const ok1 = !F('lid').x3d && F('lid').fold.t === 3 && F('bottom').fold.t === 3 && FOLD_HINGES.length === 5;
+      useDoc(cube()); render();
+      F('lid').x3d = { z0: 0, h: 4 }; render();
+      const broke = FOLD_HINGES.length === 4;
+      S.sel.clear(); S.sel.set('lid', new Set());
+      convertToPlates();
+      return ok1 && broke && !F('lid').x3d && F('lid').fold.t === 4 && FOLD_HINGES.length === 5;
+    }],
+    ['面を 1 枚選ぶと、その面を折る折り線がオレンジになる', () => {
+      useDoc(cube()); render();
+      S.sel.clear(); S.sel.set('front', new Set()); render();
+      const k = S.foldHinge;
+      S.sel.clear(); render();
+      return k === hingeKey(F('front'), F('bottom')) && !S.foldHinge;
+    }],
   ];
 
   function run() {

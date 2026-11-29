@@ -52,7 +52,7 @@ const VIEW_DIRS = { front: [0, -1, 0], top: [0, 0, -1], side: [-1, 0, 0] };
 let SHEET_CACHE = null;
 function modelEdges() {
   const items = modelLeaves();
-  const sig = JSON.stringify(items.map((it) => [it.id, it.subs, it.x3d, it.plane, it.fold && it.fold.base]));
+  const sig = JSON.stringify(items.map((it) => [it.id, it.subs, it.x3d, it.plane, it.fold && it.fold.base, it.fold && it.fold.t]));
   if (SHEET_CACHE && SHEET_CACHE.sig === sig) return SHEET_CACHE;
   const out = { front: [], top: [], side: [] };
   const anchors = new Map();   // 3D の点 → どのアンカーか（寸法を形に付いてこさせるため）
