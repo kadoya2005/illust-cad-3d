@@ -275,6 +275,12 @@ function nodeToSVG(n, ind) {
     const name = n.name ? ` data-name="${svgEsc(n.name)}"` : '';
     return `${ind}<g${name}${extra}>\n` + n.children.map((c) => nodeToSVG(c, ind + '  ')).join('') + `${ind}</g>\n`;
   }
+  if (n.img) {   // 写真：イラレでも開けるように <image>（写真のデータを埋め込む）
+    const as = IMG.assets.get(n.img.a), [p0, p1, , p3] = n.subs[0].nodes;
+    if (!as) return '';
+    const m = [p1.x - p0.x, p1.y - p0.y, p3.x - p0.x, p3.y - p0.y, p0.x, p0.y].map(fmt).join(' ');
+    return `${ind}<image href="${as.src}" width="1" height="1" preserveAspectRatio="none" transform="matrix(${m})" opacity="${fmt(n.img.op)}" data-icad-img="${svgEsc(n.img.a)}"${extra}/>\n`;
+  }
   const a = [`d="${Geo.itemD(n)}"`, `fill="${n.fill || 'none'}"`];
   if (n.rule === 'evenodd') a.push('fill-rule="evenodd"');
   a.push(`stroke="${n.stroke || 'none'}"`);

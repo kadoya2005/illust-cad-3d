@@ -233,3 +233,27 @@ button.primary:hover { background: #6a95ff; }
 .aiRow { display: flex; align-items: center; gap: 8px; margin-top: 6px; }
 .aiRow .sp { flex: 1; }
 #aiMsg { color: #ff8a80; font-size: 12px; }
+
+/* AI チャット（右下の窓。図面はそのまま触れる） */
+#aicWin { position: fixed; right: 12px; bottom: 12px; width: min(380px, calc(100vw - 24px)); height: min(520px, calc(100vh - 80px)); background: var(--panel); border: 1px solid #555; border-radius: 6px; display: flex; flex-direction: column; z-index: 40; box-shadow: 0 6px 24px rgba(0,0,0,.5); }
+#aicWin[hidden] { display: none; }
+.aicHead { display: flex; align-items: center; gap: 4px; padding: 6px 8px; border-bottom: 1px solid var(--line); }
+.aicHead .sp, .aiRow .sp { flex: 1; }
+#aicSet { padding: 8px 10px; border-bottom: 1px solid var(--line); display: flex; flex-direction: column; gap: 6px; font-size: 12px; }
+#aicSet[hidden] { display: none; }
+#aicSet label { display: flex; align-items: center; gap: 6px; }
+#aicSet input[type=password], #aicSet select { flex: 1; min-width: 0; }
+#aicSet p { margin: 0; color: var(--muted); font-size: 11px; line-height: 1.5; }
+#aicLog { flex: 1; overflow-y: auto; padding: 8px; display: flex; flex-direction: column; gap: 6px; font-size: 12px; line-height: 1.5; }
+.aicMsg { padding: 6px 8px; border-radius: 6px; white-space: pre-wrap; word-break: break-word; max-width: 92%; }
+.aicMsg.user { align-self: flex-end; background: #2f4f8f; }
+.aicMsg.ai { align-self: flex-start; background: #4a4a4a; }
+.aicMsg.tool { align-self: flex-start; color: var(--muted); font-size: 11px; padding: 0 8px; }
+.aicMsg.err { align-self: flex-start; color: #ffb3b3; }
+.aicMsg.ask { align-self: stretch; background: #5a4a20; }
+.aicAskRow { display: flex; gap: 6px; margin-top: 6px; }
+#aicThink { padding: 2px 10px; color: var(--muted); font-size: 11px; }
+#aicThink[hidden] { display: none; }
+.aicFoot { display: flex; align-items: flex-end; gap: 4px; padding: 6px; border-top: 1px solid var(--line); }
+#aicIn { flex: 1; min-width: 0; resize: none; font: 12px/1.4 inherit; background: #1e1e1e; color: var(--text); border: 1px solid #555; border-radius: 4px; padding: 4px 6px; }
+#aicMic.on { background: #c0392b; color: #fff; }

@@ -40,6 +40,7 @@ function initViews3d() {
       renderer.setPixelRatio(window.devicePixelRatio || 1);
       renderer.setClearColor(0x535353);
       const camera = new THREE.OrthographicCamera(-1, 1, 1, -1, -100000, 100000);
+      camera.layers.enable(viewImgLayer(v.id));   // この図の写真だけ見る
       V3.views[v.id] = { renderer, camera, box, label: box.querySelector('.vlabel'), hint: box.querySelector('.vhint') };
     }
     Object.assign(V3, { scene, light, ok: true });
@@ -82,10 +83,17 @@ function disposeMesh(m) {
 // パスごとに覚えておき、形・置き場所・色が変わったときだけ作り直す
 function flatLine(it) {
   const col = it.stroke || it.fill || '#999999';
-  const key = JSON.stringify(it.subs) + JSON.stringify(it.plane || null) + col + (FOLD_SHOW.has(it.id) ? '|' + it.fill : '');
+  const key = JSON.stringify(it.subs) + JSON.stringify(it.plane || null) + col + (FOLD_SHOW.has(it.id) ? '|' + it.fill : '') + (it.img ? JSON.stringify(it.img) + !!imgAsset(it) : '');
   let m = V3.flatCache.get(it.id);
   if (m && m.key === key) return m;
   if (m) { if (m.group.parent) m.group.parent.remove(m.group); disposeGroup(m.group); }
+  if (it.img) {   // 写真：板に貼って、その図だけに出す
+    const gi = imageGroup(it);
+    gi.userData.id = it.id;
+    m = { key, group: gi };
+    V3.flatCache.set(it.id, m);
+    return m;
+  }
   const g = new THREE.Group();
   const lift = flatOnFloor(it) ? 0.05 : 0;   // 床の線は、アートボードの板に埋もれないよう少しだけ上に
   for (const sb of it.subs) {
@@ -136,7 +144,7 @@ function renderViews() {
   if (document.body.classList.contains('no3d')) return;
   if (!initViews3d()) return;
   const solids = visibleSolids();
-  const flats = modelLeaves().filter((it) => !solidOf(it));   // 図面レイヤーのものは出さない
+  const flats = modelLeaves().filter((it) => !solidOf(it) && (!it.img || imgView(it) === 'viewFront' || imgView(it) === 'viewSide'));   // 図面レイヤーのものは出さない。床の写真は平面図だけ
   const scene = V3.scene;
   // 立体：いま見えているものだけ置く（消えたものは片付ける）
   const live = new Set(solids.map((it) => it.id));
@@ -232,6 +240,7 @@ function hitView(id, x, y) {
   const r = vw.box.getBoundingClientRect();
   const rc = new THREE.Raycaster();
   rc.setFromCamera(new THREE.Vector2((x / r.width) * 2 - 1, -(y / r.height) * 2 + 1), vw.camera);
+  rc.layers.set(0); rc.layers.enable(viewImgLayer(id));   // この図に出ている写真も拾う
   const meshes = [...V3.meshes.values()].map((m) => m.mesh);
   for (const m of V3.flatCache.values()) for (const o of m.group.children) if (o.isMesh) meshes.push(o);   // 折りたたみの面
   const hit = rc.intersectObjects(meshes, false)[0];
@@ -269,7 +278,7 @@ function hitFlat(id, q) {
   const vw = V3.views[id], r = vw.box.getBoundingClientRect();
   let best = null, bd = 5;
   for (const it of modelLeaves()) {
-    if (solidOf(it)) continue;
+    if (solidOf(it) || (it.img && imgView(it) !== id)) continue;   // ほかの図の写真は拾わない
     for (const sb of it.subs) {
       if (sb.nodes.length < 2) continue;
       const pts = subWorldPts(it, sb).map((w) => {
@@ -307,6 +316,7 @@ function selRange() {
 function viewBox(id) {
   const sr = selRange();
   if (!sr) return null;
+  if (sr.items.every((it) => it.img && imgView(it) !== id)) return null;   // この図に出ていない写真だけなら、枠も出さない
   const vw = V3.views[id], r = vw.box.getBoundingClientRect();
   const { bb, zMin, zMax } = sr;
   let x0 = Infinity, x1 = -Infinity, y0 = Infinity, y1 = -Infinity;
@@ -318,7 +328,7 @@ function viewBox(id) {
   // ハンドル（伸び縮み・押し出し）が使えるのは、床に平らなものを真横から見ているときだけ
   const handles = sr.planar && editable(id);
   // 押し出せる面（閉じたパスで、まだ押し出していない平らなもの）を選んでいるか
-  const arrow = handles && (V3.arrowActive === id || y1 - y0 < 1) && sr.items.some((it) => !solidOf(it) && it.subs.some((sb) => sb.nodes.length >= (sb.closed ? 3 : 2)));   // 線も引き上げられる（面になる）
+  const arrow = handles && (V3.arrowActive === id || y1 - y0 < 1) && sr.items.some((it) => !solidOf(it) && !it.img && it.subs.some((sb) => sb.nodes.length >= (sb.closed ? 3 : 2)));   // 線も引き上げられる（面になる）
   return { x0, x1, y0, y1, ...sr, handles, arrow };
 }
 const EX_ARROW = 30;   // 押し出しの矢印の長さ（px）
@@ -816,6 +826,14 @@ for (const v of VIEWS) {
       return;
     }
     if (e.button !== 0) return;
+    // 写真の大きさ合わせ：その写真の図でクリックした点
+    if (S.calib) {
+      const f = findItem(S.calib.id);
+      if (S.calib.view !== v.id || !f) { toast(`${PLACE_VIEWS[S.calib.view] || 'その写真の図'}でクリックしてください（Esc でやめる）`); return; }
+      if (!editable(v.id)) { toast('回して見ている図ではクリックできません（ダブルクリックで戻す）'); return; }
+      imgCalibClick(viewToLocal(v.id, q, planeOf(f.item)));
+      return;
+    }
     // 面の厚みの緑の矢印をつかむ（ほかをクリックしたら矢印は消す）
     const th = typeof thickHit === 'function' && thickHit(v.id, q);
     if (th) { grab(); drag = th; renderViews(); return; }

@@ -8,7 +8,7 @@ const baseName = (n) => (n || '名称未設定').replace(/\.(svg|icad|json)$/i, 
 const ICAD_TYPE = { description: 'イラレCAD', accept: { 'application/json': ['.icad'] } };
 const SVG_TYPE = { description: 'SVG', accept: { 'image/svg+xml': ['.svg'] } };
 
-function serializeIcad() { return JSON.stringify({ app: 'illustcad', version: DOC_VERSION, doc }); }
+function serializeIcad() { return JSON.stringify({ app: 'illustcad', version: DOC_VERSION, doc, assets: imgAssetsFor(doc) }); }   // 写真は assets にまとめる
 
 // 読み込んだドキュメントに入れ替える（共通の後始末）
 function setDocument(d, name, handle, skipped) {
@@ -38,6 +38,7 @@ function loadDocFromIcad(text, name, handle) {
     d = o && o.doc ? o.doc : o;
     if (!d || !Array.isArray(d.layers)) throw new Error('イラレCAD のファイルではありません');
     if (d.version > DOC_VERSION) toast('新しい版のアプリで保存されたファイルです。一部が読めないかもしれません');
+    if (o && o.assets) imgLoadAssets(o.assets);
   } catch (err) { toast('ファイルを読み込めませんでした：' + err.message); return; }
   setDocument(d, name, handle, 0);
 }

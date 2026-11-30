@@ -13,6 +13,7 @@ function resetHistory() { H.stack = [JSON.stringify(doc)]; H.idx = 0; }
 // 1つの操作が終わったら呼ぶ（ドラッグ中は呼ばず、離したときに1回だけ）
 function commit() {
   doc.layers.forEach((L) => pruneGroups(L.items));
+  if (typeof imgFixShape === 'function') walkNodes((n) => { if (n.img) imgFixShape(n); });   // 写真は平行四辺形のまま
   const s = JSON.stringify(doc);
   if (H.stack[H.idx] !== s) {
     H.stack.length = H.idx + 1;

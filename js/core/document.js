@@ -71,6 +71,7 @@ function normalizeLeaf(it) {
   it.id = it.id || uid(); it.rule = it.rule || 'nonzero'; it.sw = isFinite(it.sw) ? it.sw : 0.35;
   it.hidden = !!it.hidden; it.locked = !!it.locked; it.subs = it.subs || [];
   it.fill = it.fill === undefined ? null : it.fill; it.stroke = it.stroke === undefined ? null : it.stroke;
+  if (it.img) { if (typeof it.img === 'object') normalizeImage(it); else delete it.img; }
 }
 // 読み込んだドキュメントの抜けを埋め、ID が重ならないようにする（3D の断面は ID でパスを参照するため）
 function normalizeDoc() {

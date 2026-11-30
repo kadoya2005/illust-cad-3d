@@ -42,6 +42,7 @@ function fitView() {
 }
 
 function pathEl(it) {
+  if (it.img) return imageEl(it);   // 写真
   // 床に平行でないパス（正面図・側面図に描いたもの）は、真上から見た線を薄く出すだけ（平面図では選べない）
   if (!onTop(it)) return `<path d="${planProjD(it)}" fill="none" stroke="${it.stroke || it.fill || '#888'}" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   const d = Geo.itemD(it);

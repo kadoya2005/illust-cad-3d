@@ -19,6 +19,10 @@ const AI_FORMAT = 'icad-ai';
 const AI_VER = 1;
 const AI_LEAF_KEYS = ['subs', 'fill', 'stroke', 'sw', 'rule', 'hidden', 'locked', 'x3d', 'plane', 'rev', 'thick', 'fold'];
 
+// AI に渡すレイヤー：図面レイヤー（寸法・三面図）と写真の下絵レイヤーは渡さない（受け取るときもそのまま残す）
+const aiLayerOk = (L) => !L.drawing && !L.template;
+// AI に渡すもの：写真（it.img）は渡さない
+const aiItems = (arr) => arr.filter((n) => !n.img);
 const aiNum = (v) => (typeof v === 'number' ? fmt(v) : v);
 const aiRound = (o) => JSON.parse(JSON.stringify(o, (k, v) => aiNum(v)));
 
@@ -28,7 +32,7 @@ function aiNodeOut(n) {
     if (n.name) g.name = n.name;
     if (n.hidden) g.hidden = true;
     if (n.locked) g.locked = true;
-    g.children = n.children.map(aiNodeOut);
+    g.children = aiItems(n.children).map(aiNodeOut);
     return g;
   }
   const o = { id: n.id, d: Geo.itemD(n), fill: n.fill || null, stroke: n.stroke || null, sw: fmt(n.sw) };
@@ -46,15 +50,12 @@ function aiNodeOut(n) {
 function aiExportDoc() {
   return {
     format: AI_FORMAT, v: AI_VER, units: 'mm', artboard: [fmt(doc.width), fmt(doc.height)],
-    layers: doc.layers.filter((L) => !L.drawing).map((L) => ({ id: L.id, name: L.name, items: L.items.map(aiNodeOut) })),
+    layers: doc.layers.filter(aiLayerOk).map((L) => ({ id: L.id, name: L.name, items: aiItems(L.items).map(aiNodeOut) })),
   };
 }
 
-// AI に読ませる説明（図面の前に付ける）
-const AI_GUIDE = `これは「イラレCAD」（Illustrator のような操作で 3D の形を作るアプリ）の図面です。
-形式 icad-ai 1。単位は mm。この図面を、下の依頼のとおりに直してください。
-
-## 座標
+// AI に読ませる説明。AI_SPEC（形式）と AI_CHANGES（直し方）は、AI モード A（aichat.js）でも使う
+const AI_SPEC = `## 座標
 - 平面図（床を真上から見た図）の上に描く。x は右、y は下（＝手前）。z は上（高さ）。
 - artboard は平面図の紙の大きさ [幅, 高さ]。
 
@@ -76,8 +77,8 @@ const AI_GUIDE = `これは「イラレCAD」（Illustrator のような操作�
 - グループ：{ id, type: "group", name, children: [...] }。
 - 同時に使わない組み合わせ：x3d と rev。rev と fold。
 
-## 返し方（どちらか 1 つ。JSON は \`\`\`json で囲む。説明は JSON の外に短く）
-A. 少しの直し（ふつうはこちら）：変えるところだけ
+`;
+const AI_CHANGES = `A. 少しの直し（ふつうはこちら）：変えるところだけ
   { "format": "icad-ai", "v": 1, "mode": "patch", "ops": [
     { "op": "add", "item": { 新しいパスかグループ }, "layer": "レイヤーの id（省くといちばん上のレイヤー）", "parent": "入れるグループの id（省いてよい）" },
     { "op": "update", "id": "直すパスの id", "set": { "x3d": { "z0": 0, "h": 40 } } },
@@ -86,7 +87,12 @@ A. 少しの直し（ふつうはこちら）：変えるところだけ
 B. 作り直し：図面全体を、下の図面と同じ形で（"mode" は書かない）。省いたパスは消えるので、変えないパスも全部書く。
 - id のきまり：残すパスの id は変えない。新しいパスには、ほかと重ならない新しい id（例 "ai1"）。消したパスの id を別の形に使い回さない。
 
-## 依頼
+`;
+const AI_GUIDE = `これは「イラレCAD」（Illustrator のような操作で 3D の形を作るアプリ）の図面です。
+形式 icad-ai 1。単位は mm。この図面を、下の依頼のとおりに直してください。
+
+` + AI_SPEC + `## 返し方（どちらか 1 つ。JSON は \`\`\`json で囲む。説明は JSON の外に短く）
+` + AI_CHANGES + `## 依頼
 （ここに、してほしいことを書いてください）
 
 ## 図面
@@ -210,7 +216,7 @@ function aiNodeIn(o, ctx, where, depth = 0) {
 // 図面の中の id → { node, arr（入っている配列） }
 function aiIndex(d) {
   const m = new Map();
-  for (const L of d.layers) { const w = (arr) => arr.forEach((n) => { m.set(n.id, { node: n, arr }); if (isGroup(n)) w(n.children); }); w(L.items); }
+  for (const L of d.layers.filter(aiLayerOk)) { const w = (arr) => aiItems(arr).forEach((n) => { m.set(n.id, { node: n, arr }); if (isGroup(n)) w(n.children); }); w(L.items); }   // 写真は AI から直せない
   return m;
 }
 // id が重なっていないか（重なると、折り線や寸法の相手を取り違える）
@@ -254,15 +260,16 @@ function aiBuildFull(data, nd, ctx) {
   }
   const layers = data.layers.map((AL, li) => {
     if (!aiObj(AL)) throw new Error(`${li + 1} 番目のレイヤーの書き方が正しくありません`);
-    const old = doc.layers.find((L) => L.id === aiId(AL.id) && !L.drawing);
+    const old = doc.layers.find((L) => L.id === aiId(AL.id) && aiLayerOk(L));
     const L = old ? clone(old) : { id: uid(), name: '', color: LAYER_COLORS[(doc.layers.length + li) % LAYER_COLORS.length], visible: true, locked: false };
     L.name = String(typeof AL.name === 'string' && AL.name ? AL.name : L.name || `レイヤー ${li + 1}`).slice(0, 200);
     L.items = (Array.isArray(AL.items) ? AL.items : []).map((o, i) => aiNodeIn(o, ctx, `レイヤー「${L.name}」の ${i + 1} 番目`));
+    if (old) L.items = old.items.filter((n) => n.img).map(clone).concat(L.items);   // AI に渡していない写真は残す
     return L;
   });
   if (!layers.length) throw new Error('レイヤーが 1 つもありません');
   // 図面レイヤー（寸法・三面図）は AI に渡していないので、そのまま残す（いちばん上に置く）
-  nd.layers = layers.concat(nd.layers.filter((L) => L.drawing));
+  nd.layers = nd.layers.filter((L) => L.template && !L.drawing).concat(layers, nd.layers.filter((L) => L.drawing));   // 写真の下絵レイヤーはいちばん下に残す
 }
 // 変えるところだけ（patch）から。ops は上から順に
 function aiBuildPatch(data, nd, ctx) {
@@ -283,9 +290,9 @@ function aiBuildPatch(data, nd, ctx) {
         if (!g || !isGroup(g.node)) throw new Error(`${where}：parent のグループ「${op.parent}」がありません`);
         arr = g.node.children;
       } else {
-        const lid = aiId(op.layer), L = lid ? nd.layers.find((x) => !x.drawing && (x.id === lid || x.name === lid)) : null;
+        const lid = aiId(op.layer), L = lid ? nd.layers.find((x) => aiLayerOk(x) && (x.id === lid || x.name === lid)) : null;
         if (lid && !L) throw new Error(`${where}：レイヤー「${op.layer}」がありません`);
-        const top = nd.layers.filter((x) => !x.drawing).pop();
+        const top = nd.layers.filter(aiLayerOk).pop();
         if (!L && !top) throw new Error(`${where}：入れるレイヤーがありません`);
         arr = (L || top).items;
       }
@@ -327,7 +334,7 @@ function aiBuildDoc(data) {
   const nd = clone(doc), patch = data.mode === 'patch';
   if (patch) aiBuildPatch(data, nd, ctx); else aiBuildFull(data, nd, ctx);
   aiCheckIds(nd.layers);
-  aiCheckFolds(nd.layers.filter((L) => !L.drawing), warn);
+  aiCheckFolds(nd.layers.filter(aiLayerOk), warn);
   // 数える（パスだけ）：新しく・変えた・そのまま・消える
   const oldMap = new Map(allItems().map((it) => [it.id, JSON.stringify(aiNodeOut(it))]));
   const newLs = nd.layers.flatMap((L) => leaves(L.items)), newIds = new Set(newLs.map((it) => it.id));

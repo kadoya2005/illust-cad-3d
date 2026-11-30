@@ -22,6 +22,7 @@ function init() {
   const saved = loadAutosave();
   if (saved) { doc = saved.doc; if (saved.name) S.fileName = saved.name; }
   normalizeDoc(); ensureActiveLayer(); resetHistory();
+  imgRestore();   // 自動保存の図面の写真を読む（写真は IndexedDB にある）
   buildHelp();
   document.body.classList.toggle('no3d', !S.show3d);
   fitView(); render(); updateUI(); updateCursor();

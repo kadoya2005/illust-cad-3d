@@ -75,6 +75,7 @@ $('sheetScale').addEventListener('change', (e) => { if (doc.sheet) { const v = e
 function updateUI() {
   cleanSel(); ensureActiveLayer();
   updateDrawingPanel();
+  if (typeof updateImgPanel === 'function') updateImgPanel();
   const items = selectedItems();
   if (items.length) { const it = items[items.length - 1]; S.fill = it.fill; S.stroke = it.stroke; S.sw = it.sw; }
   document.querySelectorAll('[data-group]').forEach((b) => setGroupSlot(b, S.tool));   // M キーなどでグループの中のツールにしたら、ボタンの絵も替える
@@ -387,7 +388,7 @@ $('alignTo').addEventListener('change', (e) => {
 $('btnOffset').addEventListener('click', openOffsetDialog);
 
 const COMMANDS = {
-  new: newDocument, open: openFile, save: () => save(false), saveAs: () => save(true), exportSvg: exportSvgFile, exportStl: exportStlFile, ai: openAiDialog,
+  new: newDocument, open: openFile, save: () => save(false), saveAs: () => save(true), exportSvg: exportSvgFile, exportStl: exportStlFile, ai: openAiDialog, aiChat: openAiChat, place: placeImage,
   undo, redo, outline: toggleOutline, fit: fitView, help: () => toggleHelp(true), prefs: openPrefs,
 };
 document.querySelectorAll('[data-cmd]').forEach((b) => b.addEventListener('click', () => COMMANDS[b.dataset.cmd]()));

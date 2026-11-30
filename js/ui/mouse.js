@@ -11,6 +11,11 @@ stage.addEventListener('pointerdown', (e) => {
   S.keys.ctrl = e.ctrlKey || e.metaKey; S.keys.alt = e.altKey; S.keys.shift = e.shiftKey;
   if (e.button === 1) { e.preventDefault(); stage.setPointerCapture(e.pointerId); S.activeTool = 'hand'; Tools.hand.down(e, p, sp); return; }
   if (e.button !== 0) return;
+  // 写真の大きさ合わせ：平面図の写真なら、クリックした点
+  if (S.calib) {
+    if (S.calib.view === 'plan') imgCalibClick(p); else toast(`${PLACE_VIEWS[S.calib.view] || 'その写真の図'}でクリックしてください（Esc でやめる）`);
+    return;
+  }
   stage.setPointerCapture(e.pointerId);
   const t = effectiveTool(e);
   S.activeTool = t;

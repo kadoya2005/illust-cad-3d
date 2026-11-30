@@ -4,6 +4,7 @@
 // ================= 当たり判定 =================
 function hitAnchor(p) {
   for (const it of editableItemsTopDown()) {
+    if (it.img) continue;   // 写真の四隅は 1 つずつ動かさない（写真ごと動かす）
     for (let s = 0; s < it.subs.length; s++) {
       const ns = it.subs[s].nodes;
       for (let i = 0; i < ns.length; i++) if (vdist(ns[i], p) <= tol()) return { it, s, i };
@@ -20,7 +21,7 @@ function hitItem(p) {
     const nr = Geo.nearest(it, p);
     const half = it.stroke && !S.outline ? it.sw / 2 : 0;
     if (nr && nr.d <= tol() + half) return { it, kind: 'stroke', ...nr };
-    if (it.fill && !S.outline && pointInFill(it, p)) return { it, kind: 'fill' };
+    if ((it.img || (it.fill && !S.outline)) && pointInFill(it, p)) return { it, kind: 'fill' };   // 写真は中をクリックしても選べる
   }
   return null;
 }

@@ -242,6 +242,7 @@ function joinPaths() {
 const PF_NAMES = { unite: '合体', minusFront: '前面オブジェクトで型抜き', intersect: '交差', exclude: '中マド', divide: '分割', trim: '刈り込み', minusBack: '背面オブジェクトで型抜き' };
 function styleOf(n) { const ls = leaves([n]); const it = ls[ls.length - 1]; return { fill: it.fill, stroke: it.stroke, sw: it.sw }; }
 function pathfinder(op) {
+  if (selectedItems().some((it) => it.img)) { toast('写真はパスファインダーに使えません。写真を選ぶのをやめてください'); return; }
   const tops = selectedTops();
   const need = op === 'divide' || op === 'trim' ? 1 : 2;
   if (tops.length < need) { toast(`${PF_NAMES[op]}には、${need === 2 ? '2つ以上の' : ''}オブジェクトを選んでください`); return; }
@@ -398,7 +399,7 @@ function distributeSpacing(axis, gap) {
 
 // ---- パスのオフセット（オブジェクト → パス → パスのオフセット）----
 function applyOffset(delta, join, miter, preview) {
-  const items = selectedItems();
+  const items = selectedItems().filter((it) => !it.img);   // 写真はオフセットしない
   if (!items.length) return;
   const made = [];
   for (const it of items) {

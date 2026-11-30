@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>イラレCAD</title>
-<link rel="stylesheet" href="style.css?v=68">
+<link rel="stylesheet" href="style.css?v=77">
 </head>
 <body>
 <header id="topbar">
@@ -14,8 +14,10 @@
     <button data-cmd="open" title="Ctrl+O">開く</button>
     <button data-cmd="save" title="Ctrl+S">保存</button>
     <button data-cmd="saveAs" title="Ctrl+Shift+S">別名で保存</button>
+    <button data-cmd="place" title="Ctrl+Shift+P　写真（JPG・PNG）を置く。置く図はパネルの「写真」で選ぶ。画面にドロップしても置ける">配置</button>
     <button data-cmd="exportSvg" title="Ctrl+Alt+E　イラレで開ける SVG にする">SVG書き出し</button>
-    <button data-cmd="ai" title="AI とやりとりする：図面を AI に渡す・AI が直した図面を受け取る">AI</button>
+    <button data-cmd="ai" title="AI とやりとりする：図面を AI に渡す・AI が直した図面を受け取る（コピーと貼り付け）">AI</button>
+    <button data-cmd="aiChat" title="AI チャット：アプリの中で AI に頼む（文字かマイク）。Claude の API キーが要る">AI チャット</button>
     <button data-cmd="exportStl" title="3D プリンター用（単位 mm）。選んだ立体だけ、選んでいなければ全部">STL書き出し</button>
     <span class="sep"></span>
     <div class="mwrap"><button data-menu="object">オブジェクト ▾</button><div class="dropdown" id="menu-object" hidden></div></div>
@@ -189,6 +191,12 @@
     </div>
   </section>
   <section>
+    <h2>写真 <span class="note">下絵・トレース用</span></h2>
+    <div class="row"><label>置く図</label><select id="imgView" title="写真を置く図。平面図は床、正面図は奥の壁、側面図は左の壁に置く（その図だけに出る）"><option value="plan">平面図（床）</option><option value="viewFront">正面図（奥の壁）</option><option value="viewSide">側面図（左の壁）</option></select><button id="btnPlace" class="small" title="Ctrl+Shift+P">配置…</button></div>
+    <div class="row"><label>不透明度</label><input type="number" id="inImgOp" min="5" max="100" step="5" title="選んだ写真の濃さ（%）"><span class="unit">%</span></div>
+    <div class="row"><button id="btnImgCalib" class="small" title="写真の中の長さが分かる 2 点をクリックして、実物の長さ（mm）を入れると、写真の大きさが合う">2 点で大きさ合わせ</button></div>
+  </section>
+  <section>
     <h2>図面 <span class="note">寸法・三面図は図面レイヤーへ</span></h2>
     <div class="row"><button id="btnSheet" class="small">三面図の紙を作る</button></div>
     <div class="grid2" id="sheetOpts">
@@ -258,7 +266,27 @@
     </div>
   </div>
 </div>
+<div id="aicWin" hidden>
+  <div class="aicHead"><b>AI チャット</b><span class="sp"></span><button id="aicNew" title="会話を最初から">新しい会話</button><button id="aicGear" title="設定（API キー・AI の種類・読み上げ）">⚙</button><button id="aicClose" title="閉じる">×</button></div>
+  <div id="aicSet" hidden>
+    <label>Claude の API キー <input id="aicKey" type="password" autocomplete="off" spellcheck="false" placeholder="sk-ant-…"></label>
+    <label class="chk"><input id="aicRemember" type="checkbox"> このパソコンに覚えておく（しないと、ページを閉じると消える）</label>
+    <p>キーは console.anthropic.com で作れます。使った分だけ料金がかかります（Claude の月額とは別）。console で 1 か月に使える金額の上限を決めておくと安心です。キーは Anthropic 以外には送りません。人と共用のパソコンでは覚えさせないでください。</p>
+    <p>🎤 の音声入力は、ブラウザ（Chrome・Edge）が声を Google・Microsoft に送って文字にします。</p>
+    <label>AI <select id="aicModel"></select></label>
+    <label class="chk"><input id="aicSpeakAll" type="checkbox"> 答えをいつも読み上げる（マイクで頼んだときは、いつも読み上げ）</label>
+    <div class="aiRow"><button id="aicForget">キーを消す</button><span class="sp"></span><button id="aicSaveSet" class="primary">保存</button></div>
+  </div>
+  <div id="aicLog"></div>
+  <div id="aicThink" hidden>考えています…</div>
+  <div class="aicFoot">
+    <button id="aicMic" title="マイクで話す（もう一度押すと止める）">🎤</button>
+    <textarea id="aicIn" rows="2" spellcheck="false" placeholder="してほしいこと（Enter で送る・Shift+Enter で改行）"></textarea>
+    <button id="aicSend" class="primary">送る</button><button id="aicStop" hidden>止める</button>
+  </div>
+</div>
 <div id="toast"></div>
+<input type="file" id="imgInput" accept="image/png,image/jpeg,image/gif,image/webp" hidden>
 <input type="file" id="fileInput" accept=".icad,.svg,image/svg+xml,application/json" hidden>
 
 <!--
@@ -269,48 +297,51 @@
   ui     … マウス・キーボード・パネル・ダイアログ
   io     … ファイルとクリップボード
 -->
-<script src="js/vendor/paper-core.min.js?v=68"></script>
-<script src="js/vendor/clipper.js?v=68"></script>
-<script src="js/vendor/three.min.js?v=68"></script>
-<script src="js/core/geom.js?v=68"></script>
-<script src="js/core/curvelen.js?v=68"></script>
-<script src="js/core/config.js?v=68"></script>
-<script src="js/core/plane.js?v=68"></script>
-<script src="js/core/state.js?v=68"></script>
-<script src="js/core/document.js?v=68"></script>
-<script src="js/core/selection.js?v=68"></script>
-<script src="js/core/history.js?v=68"></script>
-<script src="js/core/prefs.js?v=68"></script>
-<script src="js/core/snap.js?v=68"></script>
-<script src="js/core/pathfinder.js?v=68"></script>
-<script src="js/core/offset.js?v=68"></script>
-<script src="js/core/solids.js?v=68"></script>
-<script src="js/core/fold.js?v=68"></script>
-<script src="js/core/drawing.js?v=68"></script>
-<script src="js/io/svgio.js?v=68"></script>
-<script src="js/render/view.js?v=68"></script>
-<script src="js/render/hittest.js?v=68"></script>
-<script src="js/render/views3d.js?v=68"></script>
-<script src="js/render/viewcube.js?v=68"></script>
-<script src="js/core/edit.js?v=68"></script>
-<script src="js/tools/drag.js?v=68"></script>
-<script src="js/tools/transform.js?v=68"></script>
-<script src="js/tools/shapes.js?v=68"></script>
-<script src="js/tools/tools.js?v=68"></script>
-<script src="js/tools/dim.js?v=68"></script>
-<script src="js/core/revolve.js?v=68"></script>
-<script src="js/core/thicken.js?v=68"></script>
-<script src="js/ui/dialogs.js?v=68"></script>
-<script src="js/ui/mouse.js?v=68"></script>
-<script src="js/ui/keyboard.js?v=68"></script>
-<script src="js/io/clipboard.js?v=68"></script>
-<script src="js/io/files.js?v=68"></script>
-<script src="js/io/stl.js?v=68"></script>
-<script src="js/io/aiio.js?v=68"></script>
-<script src="js/ui/panels.js?v=68"></script>
-<script src="js/ui/help.js?v=68"></script>
-<script src="js/ui/split.js?v=68"></script>
-<script src="js/app.js?v=68"></script>
-<script src="js/dev/tests.js?v=68"></script>
+<script src="js/vendor/paper-core.min.js?v=77"></script>
+<script src="js/vendor/clipper.js?v=77"></script>
+<script src="js/vendor/three.min.js?v=77"></script>
+<script src="js/core/geom.js?v=77"></script>
+<script src="js/core/curvelen.js?v=77"></script>
+<script src="js/core/config.js?v=77"></script>
+<script src="js/core/plane.js?v=77"></script>
+<script src="js/core/state.js?v=77"></script>
+<script src="js/core/document.js?v=77"></script>
+<script src="js/core/selection.js?v=77"></script>
+<script src="js/core/history.js?v=77"></script>
+<script src="js/core/prefs.js?v=77"></script>
+<script src="js/core/snap.js?v=77"></script>
+<script src="js/core/pathfinder.js?v=77"></script>
+<script src="js/core/offset.js?v=77"></script>
+<script src="js/core/solids.js?v=77"></script>
+<script src="js/core/fold.js?v=77"></script>
+<script src="js/core/drawing.js?v=77"></script>
+<script src="js/core/images.js?v=77"></script>
+<script src="js/io/svgio.js?v=77"></script>
+<script src="js/render/view.js?v=77"></script>
+<script src="js/render/hittest.js?v=77"></script>
+<script src="js/render/views3d.js?v=77"></script>
+<script src="js/render/viewcube.js?v=77"></script>
+<script src="js/core/edit.js?v=77"></script>
+<script src="js/tools/drag.js?v=77"></script>
+<script src="js/tools/transform.js?v=77"></script>
+<script src="js/tools/shapes.js?v=77"></script>
+<script src="js/tools/tools.js?v=77"></script>
+<script src="js/tools/dim.js?v=77"></script>
+<script src="js/core/revolve.js?v=77"></script>
+<script src="js/core/thicken.js?v=77"></script>
+<script src="js/ui/dialogs.js?v=77"></script>
+<script src="js/ui/mouse.js?v=77"></script>
+<script src="js/ui/keyboard.js?v=77"></script>
+<script src="js/io/clipboard.js?v=77"></script>
+<script src="js/io/files.js?v=77"></script>
+<script src="js/io/stl.js?v=77"></script>
+<script src="js/io/aiio.js?v=77"></script>
+<script src="js/io/aichat.js?v=77"></script>
+<script src="js/io/place.js?v=77"></script>
+<script src="js/ui/panels.js?v=77"></script>
+<script src="js/ui/help.js?v=77"></script>
+<script src="js/ui/split.js?v=77"></script>
+<script src="js/app.js?v=77"></script>
+<script src="js/dev/tests.js?v=77"></script>
 </body>
 </html>

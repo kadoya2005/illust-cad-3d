@@ -13,7 +13,7 @@ const X3D_DEFAULT_H = 10;   // 押し出すときの最初の高さ（mm）
 //   面の位置・角度は変えないので、厚みを付けても折れる（折る計算は厚み 0 の面のまま）
 const plateThick = (it) => (it && !isGroup(it) && it.fold && it.fold.t > 0 && !(it.x3d && it.x3d.h > 0) && typeof isFoldFace === 'function' && isFoldFace(it) ? it.fold.t : 0);
 function extrudeOf(it) {
-  if (!it || isGroup(it) || it.rev) return null;   // 回転体は押し出しではない（solidOf で拾う）
+  if (!it || isGroup(it) || it.rev || it.img) return null;   // 写真は形にしない   // 回転体は押し出しではない（solidOf で拾う）
   if (it.x3d && it.x3d.h > 0 && (flatOnFloor(it) || !it.fold)) return it.x3d;
   const t = plateThick(it);
   return t ? { z0: 0, h: t, plate: true } : null;
@@ -27,14 +27,14 @@ function solidPoint(it, p, z) {
 // 選んでいるパス（グループの中も）のうち、閉じたサブパスがあるもの
 //   開いたパス（線）も入れる：引き上げると、厚みのない面（壁）になる
 function selectedProfileLeaves() {
-  return leaves(selectedTops().map((t) => t.node)).filter((it) => it.subs.some((sb) => sb.nodes.length >= 2));
+  return leaves(selectedTops().map((t) => t.node)).filter((it) => !it.img && it.subs.some((sb) => sb.nodes.length >= 2));
 }
 // 線を引き上げた面（厚みのない壁）か：押し出していて、閉じたパスがないもの
 //   回転体の断面が線のときも、厚みのない面
 //   面の厚み（it.thick）を付けたものは、立体なので面ではない
 const isWall = (it) => !!solidOf(it) && !it.subs.some((sb) => sb.closed && sb.nodes.length >= 3) && !(typeof surfThick === 'function' && surfThick(it));
 // 3D の形があるか（押し出し・板の厚み・回転体）
-const solidOf = (it) => extrudeOf(it) || (typeof isRevolve === 'function' && isRevolve(it) ? it.rev : null);
+const solidOf = (it) => (it && it.img ? null : extrudeOf(it) || (typeof isRevolve === 'function' && isRevolve(it) ? it.rev : null));   // 写真は形にしない
 // 押し出す（高さ・底の高さのどちらかだけ変えるときは、もう一方に undefined を渡す）
 function setExtrude(h, z0) {
   let ls = selectedProfileLeaves();

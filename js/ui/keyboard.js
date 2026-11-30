@@ -63,6 +63,7 @@ document.addEventListener('keydown', (e) => {
     else if (kc === 'S') save(sh);
     else if (kc === 'E' && alt) exportSvgFile();
     else if (kc === 'O') openFile();
+    else if (kc === 'P' && sh) placeImage();
     else if (kc === '8') { if (alt && sh) releaseCompound(); else makeCompound(); }
     else if (kc === '2') { if (alt) unlockAll(); else lockSelection(); }
     else if (kc === '3') { if (alt) showAll(); else hideSelection(); }
@@ -88,7 +89,8 @@ document.addEventListener('keydown', (e) => {
   }
   if (k === 'Delete' || k === 'Backspace') { e.preventDefault(); if (!deleteSelectedDims()) deleteSelection(); return; }
   if (k === 'Enter' || k === 'Escape') {
-    if (S.drawing) { e.preventDefault(); endDrawing(); }
+    if (k === 'Escape' && S.calib) { e.preventDefault(); cancelImgCalib(); }
+    else if (S.drawing) { e.preventDefault(); endDrawing(); }
     else if (k === 'Escape' && S.dimDraft) { S.dimDraft = null; drawOverlay(); }
     else if (k === 'Escape') { closeMenus(); if (S.foldHinge) { S.foldHinge = null; render(); updateUI(); } }   // オレンジの折り線を外す
     else if (SEL_TOOLS.has(S.tool) && S.sel.size) { e.preventDefault(); openXfDialog('move'); }   // イラレと同じく Enter で「移動」

@@ -419,6 +419,64 @@
       ]));
       return ok1 && ok2 && f.ok && F('q').fold && F('q').fold.h.p === 90 && !('ghost' in F('p').fold.h) && f.warnings.some((w) => /ghost/.test(w));
     }],
+    ['AI チャット：get_drawing は図面と選んでいるもの、get_selection は選んだものだけ、select_items で選ぶ（ない id は知らせる）。聞いてから直す直しの決まり', () => {
+      useDoc([sq('a', 0, 0), sq('b', 50, 0)]);
+      const r1 = aicToolSelect({ ids: ['b', 'zz'] });
+      const g = aicToolGetDrawing();
+      const ok1 = r1.ok && /1 個/.test(r1.text) && /zz/.test(r1.text) && g.format === 'icad-ai' && g.selected.length === 1 && g.selected[0] === 'b' && g.layers[0].items.length === 2;
+      const r2 = aicToolSelect({ ids: [] });
+      const ok2 = r2.ok && S.sel.size === 0 && AIC_SYSTEM.includes('## 座標') && AIC_SYSTEM.includes('"mode": "patch"') && AI_GUIDE.includes('## 依頼');
+      // get_selection は選んだものだけ
+      aicToolSelect({ ids: ['a'] });
+      const gs = aicToolGetSelection();
+      const ok3 = gs.layers.length === 1 && gs.layers[0].items.length === 1 && gs.layers[0].items[0].id === 'a';
+      // 聞いてから直すか：足すだけ・少し変えるは聞かない。消す・作り直し・たくさん変える・声で変えるは聞く
+      const R = (o) => ({ patch: true, lostDims: 0, ...o, counts: { added: 0, changed: 0, removed: 0, ...o.counts } });
+      const ok4 = !aicNeedsAsk(R({ counts: { added: 3 } })) && !aicNeedsAsk(R({ counts: { changed: 1 } })) && aicNeedsAsk(R({ counts: { removed: 1 } }))
+        && aicNeedsAsk(R({ patch: false })) && aicNeedsAsk(R({ counts: { changed: 6 } })) && aicNeedsAsk(R({ counts: { changed: 1 } }), true) && !aicNeedsAsk(R({ counts: { added: 1 } }), true);
+      return ok1 && ok2 && ok3 && ok4;
+    }],
+    ['写真：正面図に置くと奥の壁に立つ。形にも折りたたみにも AI にも入らない。保存すると写真のデータが付く', () => {
+      useDoc([sq('a', 0, 0)]);
+      const cv = document.createElement('canvas'); cv.width = 4; cv.height = 2;
+      imgRegister('tpic', cv.toDataURL('image/png'), 4, 2);
+      const L = templateLayer('viewFront'), im = makeImageItem('tpic', 'viewFront', 4, 2);
+      L.items.push(im); normalizeDoc(); render();
+      const c = imgCorners(im).map((n) => toWorld(planeOf(im), n));
+      const ok1 = imgView(im) === 'viewFront' && doc.layers[0] === L && near(c[0].z, 105) && near(c[2].z, 0) && near(c[1].x, 210) && near(c[0].y, 0);
+      const ok2 = !solidOf(im) && !isFoldFace(im) && !visibleSolids().includes(im);
+      const ex = aiExportDoc();
+      const ok3 = !JSON.stringify(ex).includes(im.id) && ex.layers.every((x) => x.id !== L.id);
+      // AI が全体を作り直しても、写真の下絵レイヤーは残る
+      const r = aiImportText(JSON.stringify({ format: 'icad-ai', v: 1, layers: [{ id: 'L', items: [] }] }));
+      const ok4 = r.ok && findItem(im.id) && doc.layers[0].template === 'viewFront' && !findItem('a');
+      const saved = JSON.parse(serializeIcad());
+      const ok5 = saved.assets && saved.assets.tpic && /^data:image\/png/.test(saved.assets.tpic.src);
+      // 平面図に置いた写真は SVG の image で出る
+      const L2 = templateLayer('plan'), im2 = makeImageItem('tpic', 'plan', 4, 2);
+      L2.items.push(im2); render();
+      const ok6 = !!art.querySelector('image') && imgView(im2) === 'plan';
+      return ok1 && ok2 && ok3 && ok4 && ok5 && ok6;
+    }],
+    ['写真：2 点で大きさ合わせ（1 点目を中心に縦横そのまま、合わせたらロック）。四隅は平行四辺形のまま', () => {
+      useDoc([]);
+      imgRegister('tpic2', 'data:image/png;base64,iVBORw0KGgo=', 100, 50);
+      const L = templateLayer('plan'), im = makeImageItem('tpic2', 'plan', 100, 50);
+      L.items.push(im); render();
+      S.sel.clear(); selItem(im, true);
+      const [n0] = imgCorners(im), x0 = n0.x, y0 = n0.y, w0 = imgCorners(im)[1].x - x0;
+      startImgCalib();
+      imgCalibClick(P(x0, y0)); imgCalibClick(P(x0 + 10, y0));
+      $('dlg_len').value = '30'; dlgClose('ok');
+      const ns = imgCorners(findItem(im.id).item);
+      const ok1 = !S.calib && near(ns[0].x, x0) && near(ns[1].x - ns[0].x, w0 * 3) && near(ns[3].y - ns[0].y, w0 * 1.5) && findItem(im.id).layer.locked;
+      // 四隅を 1 つだけ動かしても、平行四辺形に戻る（方向線も付かない）
+      const it2 = findItem(im.id).item, n2 = it2.subs[0].nodes[2], want = P(n2.x, n2.y);
+      n2.x += 20; n2.hout = P(n2.x + 5, n2.y); it2.subs[0].nodes.push({ x: 0, y: 0, hin: null, hout: null, smooth: false });
+      commit();
+      const m = findItem(im.id).item.subs[0].nodes;
+      return ok1 && m.length === 4 && near(m[2].x, want.x) && near(m[2].y, want.y) && !m[2].hout;
+    }],
   ];
 
   function run() {

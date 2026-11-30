@@ -22,7 +22,7 @@ const FOLD_MIN_LEN = 0.5;   // mm
 
 // 折りたたみの面になれるパスか（正面図・側面図でペンで描いたパスは除く）
 function isFoldFace(it) {
-  if (!it || isGroup(it) || (it.x3d && it.x3d.h > 0)) return false;
+  if (!it || isGroup(it) || it.img || (it.x3d && it.x3d.h > 0)) return false;
   if (it.plane && !it.fold) return false;
   const sb = it.subs && it.subs[0];
   return !!sb && sb.closed && sb.nodes.length >= 3;
