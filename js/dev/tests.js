@@ -477,6 +477,58 @@
       const m = findItem(im.id).item.subs[0].nodes;
       return ok1 && m.length === 4 && near(m[2].x, want.x) && near(m[2].y, want.y) && !m[2].hout;
     }],
+    ['正面図・側面図：Alt＋ドラッグでコピーを動かし、Ctrl+D で同じだけ（高さも）くり返す', () => {
+      useDoc([sq('b', 0, 0, 20, 20, { x3d: { z0: 0, h: 10 } })]);
+      if (!V3.ok || !(vScale('viewFront') > 0)) return true;   // 3D が使えないときは飛ばす
+      S.sel.clear(); selItem(F('b'), true); render();
+      const sc = vScale('viewFront'), d = startViewXf('viewFront', 'move', null, P(100, 100));
+      moveViewXf(d, P(100 + 30 * sc, 100 - 40 * sc), { altKey: true, shiftKey: false });
+      endViewXf(d);
+      const ls = allItems(), c1 = ls.find((it) => it.id !== 'b');
+      const ok1 = ls.length === 2 && near(F('b').subs[0].nodes[0].x, 0) && F('b').x3d.z0 === 0 && c1 && near(c1.subs[0].nodes[0].x, 30) && near(c1.x3d.z0, 40, 0.6) && S.sel.has(c1.id);
+      transformAgain();
+      const c2 = allItems().find((it) => it.id !== 'b' && it.id !== c1.id);
+      return ok1 && allItems().length === 3 && c2 && near(c2.subs[0].nodes[0].x, 60) && near(c2.x3d.z0, c1.x3d.z0 * 2, 1e-6) && near(c1.subs[0].nodes[0].x, 30);
+    }],
+    ['正面図：折った箱を Alt＋ドラッグでコピー。元の箱は動かず、コピーは別の箱になる（Ctrl+D でもう 1 つ）', () => {
+      useDoc([sq('bottom', 90, 120), sq('back', 90, 90), sq('front', 90, 150)]);
+      if (!V3.ok || !(vScale('viewFront') > 0)) return true;
+      setHingeDeg(F('bottom'), F('back'), 90); setHingeDeg(F('bottom'), F('front'), 90); render();
+      const w0 = W('back', P(90, 90));
+      S.sel.clear(); selItem(F('back'), true); render();
+      const sc = vScale('viewFront'), d = startViewXf('viewFront', 'move', null, P(100, 100));
+      moveViewXf(d, P(100 + 60 * sc, 100), { altKey: true, shiftKey: false });
+      endViewXf(d);
+      const w1 = W('back', P(90, 90));
+      const moved = allItems().filter((it) => !['bottom', 'back', 'front'].includes(it.id)).map((it) => toWorld(planeOf(it), it.subs[0].nodes[0]));
+      const ok1 = near(w1.x, w0.x) && near(w1.z, w0.z) && moved.length === 3 && moved.some((m) => near(m.x, w0.x + 60) && near(m.y, w0.y) && near(m.z, w0.z));
+      const ok2 = foldTrees().filter((t) => t.comp.length > 1).length === 2;
+      transformAgain();
+      return ok1 && ok2 && allItems().length === 9 && foldTrees().filter((t) => t.comp.length > 1).length === 3;
+    }],
+    ['正面図：傾けた立体も伸び縮み。90° なら横だけ、30° なら縦横同じ比率（形がゆがまない）', () => {
+      useDoc([sq('b', 50, 50, 40, 20, { x3d: { z0: 0, h: 10 } })]);
+      if (!V3.ok || !(vScale('viewFront') > 0)) return true;
+      const sel = () => { S.sel.clear(); selItem(F('b'), true); render(); };
+      const box = () => { const r = worldRange([F('b')]); return [r.x1 - r.x0, r.y1 - r.y0, r.z1 - r.z0]; };
+      sel();
+      let sr = selRange(); rotateItems3d([F('b')], 'viewFront', [sr.bb.x + sr.bb.w / 2, sr.bb.y + sr.bb.h / 2, (sr.zMin + sr.zMax) / 2], Math.PI / 2); render(); sel();
+      const b0 = box();   // 幅 10（高さだったもの）・奥行き 20・高さ 40
+      let sc = vScale('viewFront'), d = startViewXf('viewFront', 'scale', 'e', P(100, 100));
+      const ok0 = d && d.kind === 'scale3d' && viewBox('viewFront').handles;
+      moveViewXf(d, P(100 + b0[0] * sc, 100), { altKey: false, shiftKey: false }); endViewXf(d);
+      const b1 = box();
+      const ok1 = near(b1[0], b0[0] * 2, 1e-3) && near(b1[1], b0[1], 1e-3) && near(b1[2], b0[2], 1e-3) && F('b').x3d && near(F('b').x3d.h, 20, 1e-3);
+      // 30° 傾けて横だけ引く → 縦横同じ比率
+      useDoc([sq('b', 50, 50, 40, 20, { x3d: { z0: 0, h: 10 } })]); sel();
+      sr = selRange(); rotateItems3d([F('b')], 'viewFront', [sr.bb.x + sr.bb.w / 2, sr.bb.y + sr.bb.h / 2, (sr.zMin + sr.zMax) / 2], Math.PI / 6); render(); sel();
+      const c0 = box(), h0 = F('b').x3d.h, w0 = Geo.bbox([F('b')]).w;
+      sc = vScale('viewFront'); d = startViewXf('viewFront', 'scale', 'e', P(100, 100));
+      moveViewXf(d, P(100 + c0[0] * 0.5 * sc, 100), { altKey: false, shiftKey: false }); endViewXf(d);
+      const k = 1.5, c1 = box();
+      const ok2 = near(F('b').x3d.h, h0 * k, 1e-3) && near(Geo.bbox([F('b')]).w, w0 * k, 1e-3) && near(c1[0], c0[0] * k, 1e-3) && near(c1[2], c0[2] * k, 1e-3) && near(c1[1], c0[1], 1e-3);
+      return ok0 && ok1 && ok2;
+    }],
   ];
 
   function run() {

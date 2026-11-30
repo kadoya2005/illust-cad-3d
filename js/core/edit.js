@@ -126,6 +126,14 @@ function applyXf(kind, prm, copy, origin, preview) {
 function transformAgain() {
   const t = S.lastTransform;
   if (!t || !S.sel.size) return;
+  // 正面図・側面図で動かしたもの：3D で同じだけ動かす（高さも）。折った箱は箱ごと
+  if (t.kind === 'move3d') {
+    const items = expandFoldComps(selectedItems());
+    if (t.copy) { duplicateInPlace3d(items); render(); }
+    translateWorld(expandFoldComps(selectedItems()), t.prm.w);
+    render(); commit();
+    return;
+  }
   let origin = t.origin;
   if (t.frac) { const bb = Geo.bbox(selectedItems()); if (bb) origin = P(bb.x + bb.w * t.frac.fx, bb.y + bb.h * t.frac.fy); }
   applyXf(t.kind, t.prm, t.copy, origin);

@@ -53,6 +53,7 @@ stage.addEventListener('pointerdown', (e) => {
   drawOverlay(); updateCursor();
 });
 stage.addEventListener('pointermove', (e) => {
+  S.mouseView = 'plan';
   if (S.input && S.drag) return;   // 正面図・側面図でドラッグ中
   S.input = null;
   const sp = evScr(e), p = toDoc(sp);

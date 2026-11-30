@@ -115,7 +115,7 @@ function thickNearSurface(viewId, q) {
 const THICK_ARROW_PX = 36;
 // 矢印の画面の位置：{ b（根元）, t（先） }
 function thickArrowScr(a) {
-  const k = THICK_ARROW_PX / V3.scale;
+  const k = THICK_ARROW_PX / vScale(a.view);
   return { b: localToViewW(a.view, a.w), t: localToViewW(a.view, { x: a.w.x + a.n.x * k, y: a.w.y + a.n.y * k, z: a.w.z + a.n.z * k }) };
 }
 // ダブルクリック：面なら選んで矢印を出す
@@ -149,7 +149,7 @@ function thickHit(viewId, q) {
   if (segDist(q, b, vadd(t, vmul(vsub(t, b), 10 / (vdist(b, t) || 1)))) > 9) return null;
   const it = findItem(a.id).item, L = vdist(b, t);
   a.active = true;
-  return { type: 'thick', id: a.id, s: q, u: vmul(vsub(t, b), 1 / L), pxPerMm: L / (THICK_ARROW_PX / V3.scale), orig: it.thick ? { ...it.thick } : null, moved: false };
+  return { type: 'thick', id: a.id, s: q, u: vmul(vsub(t, b), 1 / L), pxPerMm: L / (THICK_ARROW_PX / vScale(viewId)), orig: it.thick ? { ...it.thick } : null, moved: false };
 }
 function thickMove(d, q, e) {
   if (!d.moved && vdist(q, d.s) < 3) return '';

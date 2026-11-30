@@ -70,8 +70,8 @@ document.addEventListener('keydown', (e) => {
     else if (kc === '0') fitView();
     else if (kc === '1' && sh && !alt) resetViewRotation();   // 回転ビューをリセット（イラレと同じ）
     else if (kc === '1' && !alt) zoomAt(stageCenter(), 1);
-    else if (plus) zoomStep(1);
-    else if (minus) zoomStep(-1);
+    else if (plus) { if (V3.views[S.mouseView]) zoomStep3d(S.mouseView, 1); else zoomStep(1); }   // マウスがある図を拡大
+    else if (minus) { if (V3.views[S.mouseView]) zoomStep3d(S.mouseView, -1); else zoomStep(-1); }
     else if (brR) arrange(sh ? 'front' : 'forward');
     else if (brL) arrange(sh ? 'back' : 'backward');
     else if (kc === 'C') copySelection(false);

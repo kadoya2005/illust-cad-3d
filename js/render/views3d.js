@@ -11,15 +11,17 @@ const VIEWS = [
 ];
 const SNAP_DEG = 15;
 
-// 表示の拡大率（2枚共通）、それぞれのずらし量（px）と向き（度）。Ctrl+0 で元に戻る
+// 表示の拡大率・ずらし量（px）・向き（度）は図ごと。Ctrl+0 で元に戻る
+//   V3.scale：2 枚の図が入る縮尺（拡大していないとき）。V3.scales[図]：その図の拡大率をかけた縮尺（px / mm）
 const V3 = {
-  k: 1,
+  kv: { viewFront: 1, viewSide: 1 }, scales: {},
   pan: { viewFront: P(0, 0), viewSide: P(0, 0) },
   rot: { viewFront: { yaw: 0, pitch: 0 }, viewSide: { yaw: 90, pitch: 0 } },
   ok: false, scene: null, views: {}, meshes: new Map(), flatCache: new Map(), flats: null, handleHits: {}, penPlane: {}, board: null, light: null,
 };
+const vScale = (id) => V3.scales[id] || V3.scale;   // その図の縮尺（px / mm）
 function fitViews3d() {
-  V3.k = 1;
+  V3.kv = { viewFront: 1, viewSide: 1 };
   for (const v of VIEWS) { V3.pan[v.id] = P(0, 0); V3.rot[v.id] = { yaw: v.yaw, pitch: 0 }; }
   renderViews();
 }
@@ -192,16 +194,16 @@ function renderViews() {
   if (V3.hold) { scale = V3.hold.scale; center = V3.hold.center.clone(); }
   else V3.fit = { scale, center: center.clone() };
   if (!(scale > 0) || !isFinite(scale)) return;
-  scale *= V3.k;
   V3.scale = scale;
+  for (const v of VIEWS) V3.scales[v.id] = scale * V3.kv[v.id];
 
   for (const v of VIEWS) {
     const vw = V3.views[v.id];
     const r = vw.box.getBoundingClientRect();
     if (!r.width || !r.height) continue;
     vw.renderer.setSize(r.width, r.height, false);
-    const cam = vw.camera;
-    const w = r.width / scale, h = r.height / scale;
+    const cam = vw.camera, sc = V3.scales[v.id];
+    const w = r.width / sc, h = r.height / sc;
     cam.left = -w / 2; cam.right = w / 2; cam.top = h / 2; cam.bottom = -h / 2;
     cam.updateProjectionMatrix();
     // 向き：真上・真下を向いたときに上下が決まるよう、up は少しだけ倒す
@@ -216,7 +218,7 @@ function renderViews() {
     const up = new THREE.Vector3().setFromMatrixColumn(cam.matrixWorld, 1);
     const pan = V3.pan[v.id];
     // 上に名前の分だけ下げる（以前の見え方に合わせる）
-    const off = right.clone().multiplyScalar(-pan.x / scale).add(up.clone().multiplyScalar((pan.y + 8) / scale));
+    const off = right.clone().multiplyScalar(-pan.x / sc).add(up.clone().multiplyScalar((pan.y + 8) / sc));
     cam.position.add(off);
     cam.updateMatrixWorld();
     // 光：カメラの少し左上から（面の向きで明るさが変わるように）
@@ -246,18 +248,19 @@ function hitView(id, x, y) {
   const hit = rc.intersectObjects(meshes, false)[0];
   return hit ? hit.object.userData.id : null;
 }
+// Ctrl＋＋・Ctrl＋－：マウスがある図だけ、真ん中を中心に拡大・縮小
+function zoomStep3d(id, dir) {
+  const r = $(id).getBoundingClientRect();
+  zoomView3d(id, r.width / 2, r.height / 2, V3.kv[id] * (dir > 0 ? 1.5 : 1 / 1.5));
+}
+// その図だけ拡大・縮小（x, y：中心にする図の中の点。そこが動かないように、ずらし量を直す）
 function zoomView3d(id, x, y, nk) {
   nk = Math.max(0.1, Math.min(64, nk));
-  const f = nk / V3.k;
-  // マウスの位置が動かないように、その図のずらし量を直す（もう一方は真ん中を中心に）
-  for (const v of VIEWS) {
-    const r = $(v.id).getBoundingClientRect();
-    const cx = v.id === id ? x : r.width / 2, cy = v.id === id ? y : r.height / 2;
-    const pan = V3.pan[v.id];
-    const mx = cx - r.width / 2 - pan.x, my = cy - r.height / 2 - pan.y;
-    V3.pan[v.id] = P(pan.x - mx * (f - 1), pan.y - my * (f - 1));
-  }
-  V3.k = nk;
+  const f = nk / V3.kv[id];
+  const r = $(id).getBoundingClientRect(), pan = V3.pan[id];
+  const mx = x - r.width / 2 - pan.x, my = y - r.height / 2 - pan.y;
+  V3.pan[id] = P(pan.x - mx * (f - 1), pan.y - my * (f - 1));
+  V3.kv[id] = nk;
   renderViews();
 }
 
@@ -325,10 +328,10 @@ function viewBox(id) {
     const sx = ((pr.x + 1) / 2) * r.width, sy = ((1 - pr.y) / 2) * r.height;
     x0 = Math.min(x0, sx); x1 = Math.max(x1, sx); y0 = Math.min(y0, sy); y1 = Math.max(y1, sy);
   }
-  // ハンドル（伸び縮み・押し出し）が使えるのは、床に平らなものを真横から見ているときだけ
-  const handles = sr.planar && editable(id);
+  // ハンドル（伸び縮み・押し出し）：真横から見ているとき。傾いた立体も伸び縮みできる（折りたたみの面・回転体はまだ）
+  const handles = editable(id) && (sr.planar || canRotate(sr.items));
   // 押し出せる面（閉じたパスで、まだ押し出していない平らなもの）を選んでいるか
-  const arrow = handles && (V3.arrowActive === id || y1 - y0 < 1) && sr.items.some((it) => !solidOf(it) && !it.img && it.subs.some((sb) => sb.nodes.length >= (sb.closed ? 3 : 2)));   // 線も引き上げられる（面になる）
+  const arrow = handles && sr.planar && (V3.arrowActive === id || y1 - y0 < 1) && sr.items.some((it) => !solidOf(it) && !it.img && it.subs.some((sb) => sb.nodes.length >= (sb.closed ? 3 : 2)));   // 線も引き上げられる（面になる）
   return { x0, x1, y0, y1, ...sr, handles, arrow };
 }
 const EX_ARROW = 30;   // 押し出しの矢印の長さ（px）
@@ -482,7 +485,7 @@ function viewPenDown(id, e, q) {
   const pl = viewPenPlane(id);
   const f = S.drawing && findItem(S.drawing.id);
   if (f && !sameFrame(planeOf(f.item), pl)) endDrawing();   // 別の平面で描いていたものは、そこで終える
-  S.input = { view: id, plane: pl, scale: V3.scale, handleHits: V3.handleHits[id] || [] };
+  S.input = { view: id, plane: pl, scale: vScale(id), handleHits: V3.handleHits[id] || [] };
   V3.penPlane[id] = clone(pl);
   if (!V3.hold && V3.fit) V3.hold = { ...V3.fit, pen: true };
   S.keys.ctrl = e.ctrlKey || e.metaKey; S.keys.alt = e.altKey; S.keys.shift = e.shiftKey;
@@ -494,7 +497,7 @@ function viewPenDown(id, e, q) {
 function viewPenMove(e, q) {
   if (!S.drag || !S.input) return;
   S.keys.alt = e.altKey; S.keys.shift = e.shiftKey;
-  S.input.scale = V3.scale;
+  S.input.scale = vScale(S.input.view);
   Tools.pen.move(e, viewToLocal(S.input.view, q, S.input.plane), q);
   drawOverlay();
 }
@@ -575,6 +578,65 @@ function rotateItems3d(items, id, c, ph) {
     fromPlaneForm(it);
   }
 }
+// ---- 傾いた立体の伸び縮み（正面図・側面図の取っ手） ----
+// 画面の横（正面図＝x、側面図＝y）と高さ（z）の向きに、別々の比率で伸ばす（奥行きはそのまま）
+// 立体は「板（plane の o・u・v）に描いた形を、板に直角に押し出したもの」なので、
+//   板の向き u・v と押し出しの向き n が、伸ばしたあとも直角のままのときだけ形を保てる（90° ずつ傾けたもの、床・正面・側面の板）
+//   中途半端な角度（30° など）で横だけ・縦だけ伸ばすと、ひし形の柱にゆがんで表せないので、縦横同じ比率にする
+function scaleViewXf3d(d, q, e) {
+  moveViewXf3dReset(d);   // 始めたときの形から毎回計算する
+  const dx = q.x - d.s.x, dy = q.y - d.s.y;
+  const sc = vScale(d.view), ax = hAxis(d.view), sg = hSign(d.view);
+  const { bb, zMin, zMax, items } = d.sr, h = d.handle;
+  const hasE = h.includes('e'), hasW = h.includes('w'), hasN = h.includes('n'), hasS = h.includes('s');
+  const lo = ax === 'x' ? bb.x : bb.y, hi = ax === 'x' ? bb.x + bb.w : bb.y + bb.h, span = hi - lo;
+  const rightV = sg > 0 ? hi : lo, leftV = sg > 0 ? lo : hi;
+  let kx = 1, aU = null, kz = 1, aZ = null;
+  if ((hasE || hasW) && span > 1e-9) {
+    const move = (dx / sc) * sg;
+    if (hasE) { aU = e.altKey ? (lo + hi) / 2 : leftV; kx = (rightV + move - aU) / (rightV - aU); }
+    else { aU = e.altKey ? (lo + hi) / 2 : rightV; kx = (leftV + move - aU) / (leftV - aU); }
+  }
+  if ((hasN || hasS) && zMax - zMin > 1e-9) {
+    const dz = -dy / sc;
+    if (hasN) { aZ = e.altKey ? (zMin + zMax) / 2 : zMin; kz = (zMax + dz - aZ) / (zMax - aZ); }
+    else { aZ = e.altKey ? (zMin + zMax) / 2 : zMax; kz = (zMin + dz - aZ) / (zMin - aZ); }
+  }
+  if (e.shiftKey && aU != null && aZ != null) { const k = Math.max(Math.abs(kx), Math.abs(kz)); kx = k; kz = k; }
+  kx = Math.max(0.01, kx); kz = Math.max(0.01, kz);
+  // 伸ばし方（世界の軸ごとの比率）。板の向きが直角のまま保てるか、パスごとに確かめる
+  const Ls = (kh, kv) => (ax === 'x' ? [kh, 1, kv] : [1, kh, kv]);
+  const ortho = (L) => items.every((it) => {
+    const pl = planeOf(it), n = planeNormal(pl);
+    const [a, b, c] = [pl.u, pl.v, n].map((w) => [w[0] * L[0], w[1] * L[1], w[2] * L[2]]);
+    const eps = 1e-6 * Math.max(...L) ** 2;
+    return Math.abs(v3dot(a, b)) < eps && Math.abs(v3dot(a, c)) < eps && Math.abs(v3dot(b, c)) < eps;
+  });
+  let same = false;
+  if (!ortho(Ls(kx, kz))) {
+    same = true;   // 縦横同じ比率に（足りない向きは真ん中を中心に）
+    const k = aU != null && aZ != null ? Math.max(kx, kz) : aU != null ? kx : kz;
+    kx = k; kz = k;
+    if (aU == null) aU = (lo + hi) / 2;
+    if (aZ == null) aZ = (zMin + zMax) / 2;
+  }
+  const L = Ls(kx, kz);
+  const c = ax === 'x' ? [aU ?? 0, 0, aZ ?? 0] : [0, aU ?? 0, aZ ?? 0];
+  const M = (w) => w.map((x, i) => c[i] + (x - c[i]) * L[i]);
+  const Lv = (w) => w.map((x, i) => x * L[i]);
+  for (const it of items) {
+    toPlaneForm(it);
+    const pl = it.plane, n = planeNormal(pl);
+    const lu = Lv(pl.u), lv = Lv(pl.v), su = v3len(lu), sv = v3len(lv), sn = v3len(Lv(n));
+    mapItem(it, (p) => P(p.x * su, p.y * sv));
+    if (it.x3d) it.x3d = { ...it.x3d, z0: it.x3d.z0 * sn, h: Math.max(0.1, it.x3d.h * sn) };
+    it.plane = { o: tidy(M(pl.o).map((x) => Math.round(x * 1e9) / 1e9)), u: tidy(v3mul(lu, 1 / su)), v: tidy(v3mul(lv, 1 / sv)) };
+    fromPlaneForm(it);
+  }
+  const nr = selRange();
+  d.tip = `${ax === 'x' ? '幅' : '奥行き'} ${r2(ax === 'x' ? nr.bb.w : nr.bb.h)} mm　高さ ${r2(nr.zMax - nr.zMin)} mm` + (same ? '　（傾いているので縦横同じ比率）' : '');
+  render(); updateUI();
+}
 function startViewRotate(id, corner, q) {
   const sr = selRange();
   if (!sr || !canRotate(sr.items)) return null;
@@ -605,7 +667,7 @@ function snapHeights(exclude) {
 function snapZ(d, edges, dz, e) {
   d.snapZ = null;
   if (e.ctrlKey) return dz;   // Ctrl で吸着しない
-  let best = null, bd = SNAP_PX / V3.scale;
+  let best = null, bd = SNAP_PX / vScale(d.view);
   for (const base of edges) for (const z of d.snaps) { const diff = z - (base + dz); if (Math.abs(diff) < bd) { bd = Math.abs(diff); best = { diff, z }; } }
   if (best) { d.snapZ = best.z; return dz + best.diff; }
   return dz;
@@ -620,7 +682,13 @@ function startViewXf(id, kind, handle, q) {
     return { type: 'vxf', kind: 'move3d', view: id, s: q, sr, moved: false, rot: !editable(id), zRef: sr.zMin,
       snap: new Map(items.map((it) => [it.id, clone({ subs: it.subs, plane: it.plane || null, fold: it.fold || null, x3d: it.x3d || null })])) };
   }
-  if (!sr.planar || !editable(id)) return null;
+  if (!editable(id)) return null;
+  // 傾いた立体（正面・側面に描いたパスも）の伸び縮み：3D で、置き方（plane）と形・高さを変える
+  if (!sr.planar) {
+    if (kind !== 'scale' || !canRotate(sr.items)) return null;
+    return { type: 'vxf', kind: 'scale3d', handle, view: id, s: q, sr, moved: false,
+      snap: new Map(sr.items.map((it) => [it.id, clone({ subs: it.subs, plane: it.plane || null, fold: it.fold || null, x3d: it.x3d || null })])) };
+  }
   const vb = viewBox(id);
   V3.arrowActive = handle === 'n' && vb && vb.arrow ? id : null;   // 矢印を引いている間は、立体の上に矢印を出したまま
   return {
@@ -685,20 +753,24 @@ function moveViewXf3d(d, q, e) {
   } else {
     let dx = q.x - d.s.x, dy = q.y - d.s.y;
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-    const sc = V3.scale, h = (dx / sc) * hSign(d.view), dz = -dy / sc;
+    const sc = vScale(d.view), h = (dx / sc) * hSign(d.view), dz = -dy / sc;
     w = hAxis(d.view) === 'x' ? [h, 0, dz] : [0, h, dz];
   }
   translateWorld(d.sr.items, w);
-  d.tip = `横 ${r2(w[0])}　奥行き ${r2(w[1])}　高さ ${r2(w[2])} mm`;
+  d.w = w;
+  d.tip = (d.dup ? 'コピー　' : '') + `横 ${r2(w[0])}　奥行き ${r2(w[1])}　高さ ${r2(w[2])} mm`;
   render(); updateUI();
 }
 function moveViewXf(d, q, e) {
   let dx = q.x - d.s.x, dy = q.y - d.s.y;
   if (!d.moved && Math.hypot(dx, dy) < 3) return;
   d.moved = true;
+  // Alt を押して動かし始めたら、コピーを動かす（イラレと同じ。元はそのまま）
+  if (e.altKey && !d.dup && (d.kind === 'move' || d.kind === 'move3d')) startViewDup(d);
   if (d.kind === 'move3d') { moveViewXf3d(d, q, e); return; }
   if (d.kind === 'rotate') { rotateViewXf(d, q, e); return; }
-  const sc = V3.scale, ax = hAxis(d.view), sg = hSign(d.view);
+  if (d.kind === 'scale3d') { scaleViewXf3d(d, q, e); return; }
+  const sc = vScale(d.view), ax = hAxis(d.view), sg = hSign(d.view);
   const { bb, zMin, zMax, items } = d.sr;
   restoreFrom(d.subs);
   for (const it of items) { const o = d.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; }
@@ -714,7 +786,8 @@ function moveViewXf(d, q, e) {
     const f = ax === 'x' ? (p) => P(p.x + du, p.y) : (p) => P(p.x, p.y + du);
     items.forEach((it) => mapItem(it, f));
     for (const it of solids) it.x3d.z0 += dz;
-    tip = `${ax === 'x' ? '横' : '奥行き'} ${r2(du)} mm　高さ ${r2(dz)} mm`;
+    d.w = ax === 'x' ? [du, 0, dz] : [0, du, dz];
+    tip = (d.dup ? 'コピー　' : '') + `${ax === 'x' ? '横' : '奥行き'} ${r2(du)} mm　高さ ${r2(dz)} mm`;
   } else {
     const h = d.handle;
     const hasE = h.includes('e'), hasW = h.includes('w'), hasN = h.includes('n'), hasS = h.includes('s');
@@ -784,9 +857,35 @@ function restorePlateT(d) {
     if (t > 0) f.fold = { ...f.fold, t }; else if (f.fold && 't' in f.fold) { const { t: _, ...r } = f.fold; f.fold = r; }
   }
 }
+// 3D で動かすためのコピー：items をコピーして、コピーを選ぶ（3D の位置は同じ）
+//   折った箱のコピーは、展開図が元と重なると 1 つの箱としてつながってしまうので、平面図では右へずらし、
+//   その分だけ土台の置き方を戻す（3D では元と同じ位置）
+function duplicateInPlace3d(items) {
+  S.sel.clear();
+  items.forEach((it) => selItem(it, true));
+  duplicateSelection();
+  const copies = selectedItems();
+  if (!copies.some((it) => it.fold)) return;
+  const bb = Geo.bbox(copies), dx = bb.w + 20;
+  copies.forEach((it) => mapItem(it, (p) => P(p.x + dx, p.y)));
+  for (const t of foldTrees()) {
+    if (!t.comp.some((f) => copies.includes(f))) continue;
+    const r = t.root, b = (r.fold && r.fold.base) || PLANE_TOP;
+    r.fold = { ...(r.fold || {}), base: { o: b.o.map((v, i) => v - dx * b.u[i]), u: [...b.u], v: [...b.v] } };
+  }
+}
+// Alt＋ドラッグ：選んでいるもの（折った箱は箱ごと）をコピーして、コピーのほうを動かす
+function startViewDup(d) {
+  duplicateInPlace3d(d.sr.items);
+  render();
+  const nd = startViewXf(d.view, 'move', null, d.s);
+  if (nd) Object.assign(d, nd, { moved: true, dup: true });
+}
 function endViewXf(d) {
   V3.hold = null;
   if (!d.moved) { renderViews(); return; }
+  // Ctrl+D（変形の繰り返し）で、同じだけ 3D で動かせるように覚えておく（Alt でコピーしたなら、コピーも）
+  if ((d.kind === 'move' || d.kind === 'move3d') && d.w) S.lastTransform = { kind: 'move3d', prm: { w: [...d.w] }, copy: !!d.dup, origin: null };
   const x = selectedItems().find((it) => it.x3d);
   if (x) S.lastExH = x.x3d.h;
   render(); commit();
@@ -810,7 +909,7 @@ for (const v of VIEWS) {
     const zoomTool = e.button === 0 && ((S.spaceDown && (e.ctrlKey || e.metaKey)) || (!S.spaceDown && S.tool === 'zoom'));
     if (zoomTool) {
       e.preventDefault();
-      zoomView3d(v.id, q.x, q.y, V3.k * (e.altKey ? 0.5 : 2));
+      zoomView3d(v.id, q.x, q.y, V3.kv[v.id] * (e.altKey ? 0.5 : 2));
       return;
     }
     if (e.button === 0 && ((S.spaceDown && e.shiftKey) || (!S.spaceDown && S.tool === 'rotView'))) {   // Shift+Space か回転ビューツール
@@ -859,6 +958,15 @@ for (const v of VIEWS) {
     // 枠の角の少し外：回す
     const rz = !e.shiftKey && SEL_TOOLS.has(effectiveTool(e)) && hitViewRotate(v.id, q);
     if (rz) { grab(); drag = startViewRotate(v.id, rz, q); return; }
+    // 回転ツール（R）：どこをドラッグしても、選んだものを枠の真ん中で回す（Shift で 45° ずつ）
+    if (effectiveTool(e) === 'rotate') {
+      const sr = selRange();
+      if (!sr) { toast('先に回すものを選んでください'); return; }
+      if (!editable(v.id)) { toast('回して見ている図では回せません（ダブルクリックで戻す）'); return; }
+      if (!canRotate(sr.items)) { toast('折りたたみの面・回転体は、正面図・側面図ではまだ回せません'); return; }
+      grab(); drag = startViewRotate(v.id, null, q);
+      return;
+    }
     // 折りたたみ：オレンジの折り線があるときは、ほかの線（緑）をつかんで折る
     const toScr3 = (w) => localToViewW(v.id, w);
     const oh = S.foldHinge && findHinge(S.foldHinge);
@@ -918,6 +1026,7 @@ for (const v of VIEWS) {
   });
   el.addEventListener('pointermove', (e) => {
     const q = local(e);
+    S.mouseView = v.id;   // Ctrl＋＋・Ctrl＋－ は、マウスがある図を拡大・縮小する
     // キーを離したのが伝わらなかったとき（Ctrl+G のあとなど）も、マウスを動かせば正しい状態に戻す
     if (!drag && ((e.ctrlKey || e.metaKey) !== !!S.keys.ctrl || e.altKey !== !!S.keys.alt || e.shiftKey !== !!S.keys.shift)) refreshMods(e);
     if (!drag) { hoverView(v.id, q); return; }
@@ -960,7 +1069,7 @@ for (const v of VIEWS) {
     if (cancel) {
       // 途中で中断された（ほかの窓に切り替わった、など）：元に戻して終わる
       if (drag.type === 'fold' && drag.undo) restoreFolds(drag.undo);
-      if (drag.type === 'vxf' && drag.moved) { if (drag.kind === 'move3d' || drag.kind === 'rotate') moveViewXf3dReset(drag); else { restoreFrom(drag.subs); for (const it of drag.sr.items) { const o = drag.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; } restorePlateT(drag); } }
+      if (drag.type === 'vxf' && drag.moved) { if (drag.kind === 'move3d' || drag.kind === 'rotate' || drag.kind === 'scale3d') moveViewXf3dReset(drag); else { restoreFrom(drag.subs); for (const it of drag.sr.items) { const o = drag.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; } restorePlateT(drag); } }
       if (drag.type === 'pen') endViewPen(e, local(e));
       if (drag.type === 'thick') thickEnd(drag, true);
       V3.hold = null; V3.grabLine = null; V3.handleActive = null; showTip(v.id, null, '');
@@ -993,7 +1102,7 @@ for (const v of VIEWS) {
     e.preventDefault();
     const q = local(e);
     const pinch = e.ctrlKey && !Number.isInteger(e.deltaY);
-    if (e.altKey || pinch) zoomView3d(v.id, q.x, q.y, V3.k * Math.exp(-e.deltaY * (pinch ? 0.01 : 0.0015)));
+    if (e.altKey || pinch) zoomView3d(v.id, q.x, q.y, V3.kv[v.id] * Math.exp(-e.deltaY * (pinch ? 0.01 : 0.0015)));
     else {
       const p0 = V3.pan[v.id];
       V3.pan[v.id] = e.ctrlKey || e.shiftKey ? P(p0.x - (e.deltaY || e.deltaX), p0.y) : P(p0.x - e.deltaX, p0.y - e.deltaY);
@@ -1011,7 +1120,8 @@ function updateViewsCursor() {
       : S.spaceDown ? (S.keys.shift ? ROTATE_CURSORS.ne : 'grab')
       : S.tool === 'hand' ? 'grab'
       : S.tool === 'rotView' ? ROTATE_CURSORS.ne
-      : hv === 'grab' ? 'grab' : hv && hv.startsWith('rot-') ? ROTATE3D_CURSORS[hv.slice(4)] : HANDLE_CURSORS[hv] || ((S.tool === 'pen' || S.tool === 'eyedropper') && !S.keys.ctrl ? 'crosshair' : SELECT_CURSOR);
+      : hv === 'grab' ? 'grab' : hv && hv.startsWith('rot-') ? ROTATE3D_CURSORS[hv.slice(4)] : HANDLE_CURSORS[hv]
+      || ((S.tool === 'pen' || S.tool === 'eyedropper' || S.tool === 'rotate') && !S.keys.ctrl ? 'crosshair' : displayTool() === 'direct' ? DIRECT_CURSOR : SELECT_CURSOR);   // ダイレクト選択ツールは白い矢印
   }
 }
 function hoverView(id, q) {
