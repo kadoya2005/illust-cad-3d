@@ -260,6 +260,7 @@ const plateCandidates = () => leaves(selectedTops().map((x) => x.node)).filter((
 function convertToPlates() {
   const ls = plateCandidates();
   if (!ls.length) { toast('押し出した面を選んでください'); return; }
+  if (refuseTop(ls, '折れる板')) return;
   for (const it of ls) { it.fold = { ...(it.fold || {}), t: it.x3d.h }; delete it.x3d; }
   render();
   const joined = ls.filter((it) => FOLD_SHOW.has(it.id)).length;

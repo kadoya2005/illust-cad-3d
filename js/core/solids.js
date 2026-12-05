@@ -48,7 +48,8 @@ function setExtrude(h, z0) {
   }
   for (const it of ls) {
     const cur = it.x3d || { z0: 0, h: S.lastExH || X3D_DEFAULT_H };
-    it.x3d = { ...cur, z0: isFinite(z0) ? z0 : cur.z0, h: isFinite(h) && h > 0 ? h : cur.h };
+    if (it.x3d) setX3d(it, isFinite(z0) ? z0 : cur.z0, isFinite(h) && h > 0 ? h : cur.h);   // 上の面があれば、高さの差だけ一緒に上下
+    else it.x3d = { ...cur, z0: isFinite(z0) ? z0 : cur.z0, h: isFinite(h) && h > 0 ? h : cur.h };
     delete it.rev;   // 押し出すと回転体はやめる
   }
   S.lastExH = ls[0].x3d.h;
@@ -203,6 +204,7 @@ function solidTriangles(it) {
   if (typeof isRevolve === 'function' && isRevolve(it)) return revolveTriangles(it);
   const ex = extrudeOf(it);
   if (!ex) return [];
+  if (ex.top && typeof loftTriangles === 'function') return loftTriangles(it);   // 上の面を独立させたもの（loft.js）
   const z0 = ex.z0, z1 = ex.z0 + ex.h;
   const out = [];
   for (const sh of profileShapes(it)) {

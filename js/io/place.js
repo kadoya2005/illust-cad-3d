@@ -31,10 +31,23 @@ function makeImageItem(assetId, view, pw, ph) {
   if (plane) it.plane = plane;
   return it;
 }
+// 写真のファイルか（種類が空のときは拡張子で）
+const IMG_TYPES = /^image\/(png|jpeg|gif|webp)$/, IMG_EXT = /\.(png|jpe?g|jfif|gif|webp)$/i;
+const isPhotoFile = (f) => !!f && (IMG_TYPES.test(f.type) || (!f.type && IMG_EXT.test(f.name)));
 async function placeImageFile(file, view = $('imgView').value) {
-  if (!file || !/^image\/(png|jpeg|gif|webp)$/.test(file.type)) { toast('JPG か PNG の写真を選んでください'); return; }
-  let r;
-  try { r = await imgReadFile(file); } catch (err) { toast(err.message); return; }
+  if (!isPhotoFile(file)) {
+    toast(file && /heic|heif|avif/i.test(file.type + file.name) ? 'iPhone などの HEIC・AVIF の写真は読めません。JPG にしてから置いてください' : 'JPG か PNG の写真を選んでください');
+    return;
+  }
+  try {
+    await placeImageFile2(file, view);
+  } catch (err) {
+    toast('写真を置けませんでした：' + err.message);
+    console.error(err);
+  }
+}
+async function placeImageFile2(file, view) {
+  const r = await imgReadFile(file);
   const id = uid();
   imgRegister(id, r.src, r.w, r.h);
   imgDbPut(id, r);
@@ -43,6 +56,8 @@ async function placeImageFile(file, view = $('imgView').value) {
   L.items.push(it);
   if (S.activeLayer === L.id) { const top = doc.layers.filter((x) => !x.template && !x.drawing).pop(); if (top) S.activeLayer = top.id; }
   S.sel.clear(); selItem(it, true);
+  // 正面図・側面図に置いたときは、その図を元の向き・大きさに戻して、写真が見えるようにする
+  if (V3.views[view]) { const v = VIEWS.find((w) => w.id === view); V3.kv[view] = 1; V3.pan[view] = P(0, 0); V3.rot[view] = { yaw: v.yaw, pitch: 0 }; }
   render(); commit(); updateUI();
   toast(`写真を${PLACE_VIEWS[view]}に置きました（${r.w}×${r.h}px）。パネルの「2 点で大きさ合わせ」で実物の寸法に合わせられます`);
 }
@@ -73,7 +88,7 @@ for (const id of ['stageWrap', 'viewFront', 'viewSide']) {
   if (!el) continue;
   el.addEventListener('dragover', (e) => e.preventDefault());
   el.addEventListener('drop', (e) => {
-    const f = [...e.dataTransfer.files].find((x) => /^image\/(png|jpeg|gif|webp)$/.test(x.type));
+    const f = [...e.dataTransfer.files].find((x) => isPhotoFile(x) || /heic|heif|avif/i.test(x.type + x.name));
     if (!f) return;
     e.preventDefault(); e.stopImmediatePropagation();
     placeImageFile(f, id === 'stageWrap' ? 'plan' : id);

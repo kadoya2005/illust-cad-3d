@@ -114,7 +114,7 @@ button.small { padding: 1px 6px; font-size: 11px; }
 .grid2 label { color: var(--muted); text-align: right; }
 .hbtns { margin-left: auto; display: flex; gap: 2px; }
 .hbtns button { padding: 0 5px; font-size: 11px; }
-#layerList { list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); background: #303030; }
+#layerList { max-height: 260px; overflow-y: auto; list-style: none; margin: 0; padding: 0; border: 1px solid var(--line); background: #303030; }
 #layerList li {
   display: flex; align-items: center; gap: 6px; padding: 4px 6px; border-bottom: 1px solid var(--line); cursor: pointer;
 }
@@ -257,3 +257,21 @@ button.primary:hover { background: #6a95ff; }
 .aicFoot { display: flex; align-items: flex-end; gap: 4px; padding: 6px; border-top: 1px solid var(--line); }
 #aicIn { flex: 1; min-width: 0; resize: none; font: 12px/1.4 inherit; background: #1e1e1e; color: var(--text); border: 1px solid #555; border-radius: 4px; padding: 4px 6px; }
 #aicMic.on { background: #c0392b; color: #fff; }
+
+/* レイヤーパネル：開く三角と、中のオブジェクトの行 */
+#layerList li .tw { width: 20px; height: 22px; padding: 0; background: none; border: none; color: #e8e8e8; font-size: 16px; line-height: 1; flex-shrink: 0; cursor: pointer; }
+#layerList li .tw:hover { color: #fff; background: rgba(255,255,255,.12); border-radius: 3px; }
+#layerList li.obj { padding-top: 2px; padding-bottom: 2px; gap: 4px; font-size: 11px; background: #2a2a2a; }
+#layerList li.obj.sel { background: #33405e; }
+#layerList li.obj .nm.kind { color: var(--muted); }
+#layerList li.obj .ib { width: 18px; height: 16px; }
+#layerList li.obj .ib svg { width: 12px; height: 12px; }
+#layerList li.more { color: var(--muted); font-size: 11px; cursor: default; }
+
+/* パネルの別窓（panelwin.js） */
+#panels h2 .popBtn { margin-left: auto; order: 99; width: 20px; height: 18px; padding: 0; font-size: 13px; line-height: 1; background: none; border: 1px solid transparent; color: var(--muted); cursor: pointer; }
+#panels h2 .popBtn:hover { color: var(--text); border-color: var(--line); }
+body.panelWin { display: block; height: auto; min-height: 100%; overflow: auto; }
+body.panelWin #panels { border-left: none; overflow: visible; }
+body.panelWin #panels section { border-bottom: none; }
+body.panelWin #layerList { max-height: none; }

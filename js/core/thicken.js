@@ -46,6 +46,7 @@ const selectedSurfaces = () => leaves(selectedTops().map((t) => t.node)).filter(
 function setSurfaceThickness(t) {
   const ls = selectedSurfaces();
   if (!ls.length) { toast('線を引き上げた面か、線の回転体を選んでください'); return; }
+  if (t > 0 && refuseTop(ls, '面の厚み')) return;
   for (const it of ls) { if (t > 0) it.thick = { t, side: it.thick ? it.thick.side : 1 }; else delete it.thick; }
   render(); commit(); updateUI();
 }
@@ -148,6 +149,7 @@ function thickHit(viewId, q) {
   const { b, t } = thickArrowScr(a);
   if (segDist(q, b, vadd(t, vmul(vsub(t, b), 10 / (vdist(b, t) || 1)))) > 9) return null;
   const it = findItem(a.id).item, L = vdist(b, t);
+  if (typeof refuseTop === 'function' && refuseTop([it], '面の厚み')) return null;
   a.active = true;
   return { type: 'thick', id: a.id, s: q, u: vmul(vsub(t, b), 1 / L), pxPerMm: L / (THICK_ARROW_PX / vScale(viewId)), orig: it.thick ? { ...it.thick } : null, moved: false };
 }

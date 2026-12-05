@@ -18,14 +18,14 @@ const MENUS = {
   object: [
     ['移動…', 'Enter', () => openXfDialog('move')], ['変形の繰り返し', 'Ctrl+D', transformAgain], '-',
     ['グループ', 'Ctrl+G', groupSelection], ['グループ解除', 'Ctrl+Shift+G', ungroupSelection], '-',
-    ['連結', 'Ctrl+J', joinPaths], ['平均…', 'Ctrl+Alt+J', averageAnchors], ['パスのオフセット…', '', openOffsetDialog], ['複合パスを作成', 'Ctrl+8', makeCompound], ['複合パスを解除', 'Ctrl+Alt+Shift+8', releaseCompound], '-',
+    ['連結', 'Ctrl+J', joinPaths], ['平均…', 'Ctrl+Alt+J', averageAnchors], ['アンカーポイントの追加', '', addAnchorsToSelection], ['選んだ面を上に向ける（立体を回す）', 'Space 2 回', () => faceUp()], ['回した向きを元に戻す', '', () => faceUpBack()], ['面ごと・辺ごとの色を消す', '', () => clearFaceFills()], ['パスのオフセット…', '', openOffsetDialog], ['複合パスを作成', 'Ctrl+8', makeCompound], ['複合パスを解除', 'Ctrl+Alt+Shift+8', releaseCompound], '-',
     ['最前面へ', 'Ctrl+Shift+]', () => arrange('front')], ['前面へ', 'Ctrl+]', () => arrange('forward')],
     ['背面へ', 'Ctrl+[', () => arrange('backward')], ['最背面へ', 'Ctrl+Shift+[', () => arrange('back')], '-',
     ['ロック', 'Ctrl+2', lockSelection], ['すべてをロック解除', 'Ctrl+Alt+2', unlockAll],
     ['隠す', 'Ctrl+3', hideSelection], ['すべてを表示', 'Ctrl+Alt+3', showAll],
   ],
   view: [
-    ['アウトライン', 'Ctrl+Y', toggleOutline, () => S.outline], ['アートボード全体', 'Ctrl+0', fitView], ['100%', 'Ctrl+1', () => zoomAt(stageCenter(), 1)], ['回転ビューをリセット', 'Ctrl+Shift+1', resetViewRotation], '-',
+    ['アウトライン', 'Ctrl+Y', toggleOutline, () => S.outline], ['アートボード全体', 'Ctrl+0', fitView], ['100%', 'Ctrl+1', () => zoomAt(stageCenter(), 1)], ['回転ビューをリセット', 'Ctrl+Shift+1', resetViewRotation], ['選んだ面をこちらに向ける（見る向きだけ）', '', () => lookAtFace()], '-',
     ['境界線を隠す', 'Ctrl+H', () => { S.hideEdges = !S.hideEdges; drawOverlay(); }, () => S.hideEdges],
     ['正面図・側面図', '', toggle3dViews, () => S.show3d], ['平面図を組み立てた形で見る', '', togglePlanFolded, () => S.planFolded],
     ['定規', 'Ctrl+R', toggleRulers, () => S.rulers], ['スマートガイド', 'Ctrl+U', toggleSmart, () => S.smart], '-',
@@ -78,6 +78,8 @@ function updateUI() {
   if (typeof updateImgPanel === 'function') updateImgPanel();
   const items = selectedItems();
   if (items.length) { const it = items[items.length - 1]; S.fill = it.fill; S.stroke = it.stroke; S.sw = it.sw; }
+  { const fs = typeof selectedFaces === 'function' ? selectedFaces() : []; if (fs.length) S.fill = faceColOf(fs[0].it, fs[0].f) || fs[0].it.fill; }   // 面を選んでいれば、その面の色
+  { const es = typeof selectedEdges === 'function' ? selectedEdges() : []; if (es.length) S.stroke = edgeColOf(es[0].it, es[0].e) || es[0].it.stroke; }   // 辺を選んでいれば、その辺の色
   document.querySelectorAll('[data-group]').forEach((b) => setGroupSlot(b, S.tool));   // M キーなどでグループの中のツールにしたら、ボタンの絵も替える
   // グループの中のツールをキーで選んだときも、そのボタンに出す（Shift+H の回転ビューなど）
   document.querySelectorAll('[data-group]').forEach((b) => { if (TOOL_GROUPS[b.dataset.group].some(([id]) => id === S.tool)) setGroupSlot(b, S.tool); });
@@ -86,18 +88,24 @@ function updateUI() {
   $('colorWell').classList.toggle('strokeActive', S.activeColor === 'stroke');
   $('inFill').value = S.fill || '#ffffff'; $('inFill').classList.toggle('none', !S.fill); $('fillNone').classList.toggle('on', !S.fill);
   $('inStroke').value = S.stroke || '#000000'; $('inStroke').classList.toggle('none', !S.stroke); $('strokeNone').classList.toggle('on', !S.stroke);
-  if (document.activeElement !== $('inSw')) $('inSw').value = r2(S.sw);
+  if (!hasFocus($('inSw'))) $('inSw').value = r2(S.sw);
   $('swUnit').textContent = `mm（${r2(S.sw * PT_PER_MM)}pt）`;   // Illustrator の pt でいくつか
   const bb = items.length ? Geo.bbox(items) : null;
   for (const [id, v] of [['inX', bb && bb.x], ['inY', bb && bb.y], ['inW', bb && bb.w], ['inH', bb && bb.h]]) {
     const el = $(id);
     el.disabled = !bb;
-    if (document.activeElement !== el) el.value = bb ? r2(v) : '';
+    if (!hasFocus(el)) el.value = bb ? r2(v) : '';
   }
-  if (document.activeElement !== $('inBW')) $('inBW').value = r2(doc.width);
-  if (document.activeElement !== $('inBH')) $('inBH').value = r2(doc.height);
+  { // Z：底の高さ、高さ：上から下まで（世界の高さ。傾けたものも）
+    const wr = items.length ? worldRange(items) : null;
+    const ez = $('inZ'); ez.disabled = !wr;
+    if (!hasFocus(ez)) ez.value = wr ? r2(wr.z0) : '';
+    $('inD').value = wr ? r2(wr.z1 - wr.z0) : '';
+  }
+  if (!hasFocus($('inBW'))) $('inBW').value = r2(doc.width);
+  if (!hasFocus($('inBH'))) $('inBH').value = r2(doc.height);
   const tops = selectedTops();
-  document.querySelectorAll('[data-pf]').forEach((b) => { b.disabled = tops.length < (b.dataset.pf === 'divide' || b.dataset.pf === 'trim' ? 1 : 2); });
+  qsaAll('[data-pf]').forEach((b) => { b.disabled = tops.length < (b.dataset.pf === 'divide' || b.dataset.pf === 'trim' ? 1 : 2); });
   renderLayers();
   $('fileName').textContent = S.fileName;
   document.title = S.fileName + ' - イラレCAD';
@@ -114,24 +122,24 @@ function updateUI() {
   for (const [id, f] of [['inExH', (e) => e.h], ['inExZ', (e) => e.z0]]) {
     const el = $(id);
     el.disabled = !prof.length;
-    if (document.activeElement !== el) el.value = same(f);
+    if (!hasFocus(el)) el.value = same(f);
   }
   $('btnExtrude').disabled = !prof.length;
   $('btnUnextrude').disabled = !exs.some(Boolean) && !prof.some((it) => it.rev);
   // 面の厚み：選んだ面の値（ばらばらなら空欄）
   const sfs = selectedSurfaces(), sts = sfs.map((it) => (it.thick ? it.thick.t : 0)), st = $('inSurfT');
   st.disabled = !sfs.length;
-  if (document.activeElement !== st) st.value = sts.length && sts.every((v) => v === sts[0]) && sts[0] > 0 ? r2(sts[0]) : '';
+  if (!hasFocus(st)) st.value = sts.length && sts.every((v) => v === sts[0]) && sts[0] > 0 ? r2(sts[0]) : '';
   // 回転体：選んだものの角度（ばらばらなら空欄）
   const rvs = prof.filter((it) => it.rev).map((it) => it.rev.ang || REV_DEFAULT_ANG), ra = $('inRevAng');
   ra.disabled = !prof.length; $('btnRevolve').disabled = !prof.length;
-  if (document.activeElement !== ra) ra.value = rvs.length && rvs.length === prof.length && rvs.every((v) => v === rvs[0]) ? r2(rvs[0]) : '';
+  if (!hasFocus(ra)) ra.value = rvs.length && rvs.length === prof.length && rvs.every((v) => v === rvs[0]) ? r2(rvs[0]) : '';
   // 折りたたみ：選んだ面の角度（ばらばらなら空欄）
   const fs = selectedFoldFaces(), oh = S.foldHinge && findHinge(S.foldHinge);
   const degs = oh ? [hingeDeg(oh.A, oh.B)] : fs.movable.map((it) => { const fi = FOLD_INFO.get(it.id); return fi ? hingeDeg(it, fi.parent) : 0; });
   const fd = $('inFoldDeg'), can = !!oh || fs.movable.length > 0;
   fd.disabled = !can;
-  if (document.activeElement !== fd) fd.value = degs.length && degs.every((d) => d === degs[0]) ? r2(degs[0]) : '';
+  if (!hasFocus(fd)) fd.value = degs.length && degs.every((d) => d === degs[0]) ? r2(degs[0]) : '';
   $('btnFold90').disabled = $('btnFold0').disabled = !can;
   // 板の厚み：選んだ面につながった面全部の値（ばらばらなら空欄）
   const selLeaves = leaves(selectedTops().map((x) => x.node));
@@ -139,7 +147,7 @@ function updateUI() {
   const ts = pfs.map((f) => plateThick(f));
   const ft = $('inFoldT');
   ft.disabled = !pfs.length;
-  if (document.activeElement !== ft) ft.value = ts.length && ts.every((t) => t === ts[0]) && ts[0] > 0 ? r2(ts[0]) : '';
+  if (!hasFocus(ft)) ft.value = ts.length && ts.every((t) => t === ts[0]) && ts[0] > 0 ? r2(ts[0]) : '';
   $('btnToPlate').disabled = !plateCandidates().length;
   $('btnPlanFolded').textContent = S.planFolded ? '平面図：組み立て' : '平面図：展開図';
   $('btnPlanFolded').classList.toggle('on', !!S.planFolded);
@@ -161,21 +169,48 @@ function showToolStatus() {
 }
 
 let LAYERS_SIG = '';
+// レイヤーパネル：イラレと同じく、三角（▸）でレイヤー・グループを開くと、中のオブジェクトが階層で並ぶ（上にあるものが上）
+//   目のボタン＝表示／非表示、鍵＝ロック、名前をクリック＝選ぶ（Shift で足す・外す）、名前をダブルクリック＝名前を変える
+//   開いているかどうか（S.layerOpen）は画面だけの状態で、書類には入れない
+const LAYER_ROWS_MAX = 400;   // 1 つのレイヤーで並べる数の上限（多すぎると重い）
+const nodeSelState = (n) => { const ls = leaves([n]); const k = ls.filter((it) => S.sel.has(it.id)).length; return !ls.length || !k ? 0 : k === ls.length ? 2 : 1; };
+// オブジェクトの名前（名前がなければ種類。イラレの <パス>・<グループ> と同じ）
+function nodeLabel(n) {
+  if (n.name) return n.name;
+  if (isGroup(n)) return '<グループ>';
+  if (n.img) return '<配置画像>';
+  let t = n.subs.length > 1 ? '<複合パス>' : n.subs[0] && !n.subs[0].closed ? '<パス（線）>' : '<パス>';
+  if (n.rev) t += '　回転体';
+  else if (n.x3d && n.x3d.h > 0) t += '　押し出し';
+  else if (n.fold && typeof FOLD_SHOW !== 'undefined' && FOLD_SHOW.has(n.id)) t += '　折りたたみ';
+  if (n.plane && !n.fold) { const k = planeKind(n.plane); if (k === 'front') t += '（正面）'; else if (k === 'side') t += '（側面）'; else if (k === 'other') t += '（傾き）'; }
+  return t;
+}
+function layersSig() {
+  const open = S.layerOpen;
+  const nsig = (n) => n.id + (n.hidden ? 'h' : '') + (n.locked ? 'l' : '') + nodeSelState(n) + nodeLabel(n) + (isGroup(n) && open.has(n.id) ? '[' + n.children.map(nsig).join(',') + ']' : '');
+  return S.activeLayer + '|' + doc.layers.map((L) => [L.id, L.name, L.color, L.visible, L.locked, !!L.drawing, nodeSelState({ type: 'group', children: L.items }),
+    open.has(L.id) ? L.items.map(nsig).join(',') : ''].join(',')).join('/');
+}
 function renderLayers() {
   const ul = $('layerList');
+  if (!S.layerOpen) S.layerOpen = new Set();
+  if (!S.layerSeen) S.layerSeen = new Set();
+  for (const L of doc.layers) if (!S.layerSeen.has(L.id)) { S.layerSeen.add(L.id); S.layerOpen.add(L.id); }   // 新しいレイヤーは、はじめから開いて中のオブジェクトを見せる
   // 変わっていなければ作り直さない（ドラッグ中に毎回作り直すと重くなる）
-  const sig = S.activeLayer + '|' + doc.layers.map((L) => [L.id, L.name, L.color, L.visible, L.locked, !!L.drawing, leaves(L.items).some((it) => S.sel.has(it.id))].join(',')).join('/');
-  if (sig === LAYERS_SIG && ul.children.length === doc.layers.length && !ul.querySelector('.nmEdit')) return;
   if (ul.querySelector('.nmEdit')) return;   // 名前を書き換えている最中は触らない
+  const sig = layersSig();
+  if (sig === LAYERS_SIG && ul.children.length) return;
   LAYERS_SIG = sig;
   ul.innerHTML = '';
+  const tw = (open, has) => `<button class="tw" title="${open ? '閉じる' : '開く'}">${has ? (open ? '▾' : '▸') : ''}</button>`;
   for (let i = doc.layers.length - 1; i >= 0; i--) {
     const L = doc.layers[i];
     const li = document.createElement('li');
     li.dataset.id = L.id;
     if (L.id === S.activeLayer) li.className = 'active';
-    const hasSel = leaves(L.items).some((it) => S.sel.has(it.id));
-    li.innerHTML = `<span class="chip" style="background:${L.color}"></span>` +
+    const hasSel = nodeSelState({ type: 'group', children: L.items }) > 0, open = S.layerOpen.has(L.id);
+    li.innerHTML = tw(open, L.items.length) + `<span class="chip" style="background:${L.color}"></span>` +
       `<button class="ib eye ${L.visible ? '' : 'off'}" title="表示／非表示">${ICON_EYE}</button>` +
       `<button class="ib lock ${L.locked ? '' : 'off'}" title="ロック／解除">${ICON_LOCK}</button>` +
       `<button class="ib draw ${L.drawing ? '' : 'off'}" title="図面レイヤー（寸法・三面図用。中のものは 3D・STL に出ない）">図</button>` +
@@ -183,7 +218,69 @@ function renderLayers() {
       `<span class="selmark" style="${hasSel ? 'background:' + L.color : ''}"></span>`;
     li.querySelector('.nm').textContent = L.name;
     ul.appendChild(li);
+    if (open) {
+      let count = 0;
+      const add = (arr, depth) => {
+        for (let k = arr.length - 1; k >= 0; k--) {
+          if (count >= LAYER_ROWS_MAX) return;
+          const n = arr[k], g = isGroup(n), op = g && S.layerOpen.has(n.id), st = nodeSelState(n);
+          const r = document.createElement('li');
+          r.className = 'obj' + (st === 2 ? ' sel' : '');
+          r.dataset.node = n.id; r.dataset.layer = L.id;
+          r.style.paddingLeft = 6 + depth * 14 + 'px';
+          r.innerHTML = tw(op, g && n.children.length) +
+            `<button class="ib eye ${n.hidden ? 'off' : ''}" title="表示／非表示">${ICON_EYE}</button>` +
+            `<button class="ib lock ${n.locked ? '' : 'off'}" title="ロック／解除">${ICON_LOCK}</button>` +
+            `<span class="nm${n.name ? '' : ' kind'}"></span>` +
+            `<span class="selmark" style="${st ? 'background:' + L.color + (st === 1 ? ';opacity:.45' : '') : ''}"></span>`;
+          r.querySelector('.nm').textContent = nodeLabel(n);
+          ul.appendChild(r);
+          count++;
+          if (op) add(n.children, depth + 1);
+        }
+      };
+      add(L.items, 1);
+      const total = leaves(L.items).length;
+      if (count >= LAYER_ROWS_MAX) { const r = document.createElement('li'); r.className = 'obj more'; r.style.paddingLeft = '20px'; r.textContent = `…ほかにもあります（全部で ${total} 個）`; ul.appendChild(r); }
+    }
   }
+}
+// オブジェクトの名前を、その場で変える（空にすると種類の名前に戻る）
+function startNodeRename(row, n) {
+  const nm = row.querySelector('.nm');
+  const inp = document.createElement('input');
+  inp.type = 'text'; inp.value = n.name || ''; inp.placeholder = nodeLabel({ ...n, name: '' }); inp.className = 'nmEdit';
+  nm.replaceWith(inp);
+  inp.focus(); inp.select();
+  let done = false;
+  const finish = (ok) => {
+    if (done) return; done = true;
+    const v = inp.value.trim().slice(0, 200);
+    if (ok && v !== (n.name || '')) { if (v) n.name = v; else delete n.name; commit(); }
+    inp.remove(); LAYERS_SIG = '';
+    renderLayers();
+  };
+  inp.addEventListener('keydown', (e) => { e.stopPropagation(); if (e.key === 'Enter') finish(true); else if (e.key === 'Escape') finish(false); });
+  inp.addEventListener('blur', () => finish(true));
+}
+// 中のオブジェクトの行をクリック
+function layerObjClick(e, row) {
+  const f = findItem(row.dataset.node);
+  if (!f) return;
+  const n = f.item;
+  if (e.target.closest('.tw')) { if (S.layerOpen.has(n.id)) S.layerOpen.delete(n.id); else S.layerOpen.add(n.id); LAYERS_SIG = ''; renderLayers(); return; }
+  if (e.target.closest('.eye')) { n.hidden = !n.hidden; cleanSel(); render(); commit(); return; }
+  if (e.target.closest('.lock')) { n.locked = !n.locked; cleanSel(); render(); commit(); return; }
+  if (e.detail === 2) { startNodeRename(row, n); return; }
+  // 選ぶ：見えていて、ロックしていないものだけ（イラレと同じ）
+  if (!isEditable({ ...f, item: n }) || (isGroup(n) && !leaves([n]).length)) { toast(n.hidden || !f.layer.visible ? '隠しているものは選べません（目のボタンで表示してから）' : 'ロックしているものは選べません（鍵のボタンで外してから）'); return; }
+  if (e.shiftKey) {
+    if (nodeSelState(n) === 2) leaves([n]).forEach((it) => S.sel.delete(it.id));
+    else selectNode(n, true);
+  } else selectNode(n, false);
+  S.activeLayer = f.layer.id;
+  if (typeof afterSelect === 'function') afterSelect();
+  render(); updateUI();
 }
 // レイヤー名をダブルクリックで、その場で名前を変える（イラレと同じ）
 function startLayerRename(id) {
@@ -209,6 +306,9 @@ $('layerList').addEventListener('click', (e) => {
   if (e.target.closest('.nmEdit')) return;
   const li = e.target.closest('li');
   if (!li) return;
+  if (li.classList.contains('more')) return;
+  if (li.classList.contains('obj')) { layerObjClick(e, li); return; }
+  if (e.target.closest('.tw')) { if (S.layerOpen.has(li.dataset.id)) S.layerOpen.delete(li.dataset.id); else S.layerOpen.add(li.dataset.id); LAYERS_SIG = ''; renderLayers(); return; }
   // 1回目のクリックで一覧が作り直されるので、ダブルクリックは「2回目のクリック」で受ける
   if (e.detail === 2 && !e.target.closest('.ib')) { startLayerRename(li.dataset.id); return; }
   const L = doc.layers.find((x) => x.id === li.dataset.id);
@@ -280,6 +380,15 @@ for (const id of ['inX', 'inY', 'inW', 'inH']) {
     render(); commit();
   });
 }
+// Z：選んだものを、底がその高さになるよう上下に動く（折った箱は箱ごと）
+$('inZ').addEventListener('change', () => {
+  const items = selectedItems(), v = parseFloat($('inZ').value);
+  if (!items.length || !isFinite(v)) { updateUI(); return; }
+  const wr = worldRange(items);
+  if (!wr || Math.abs(v - wr.z0) < 1e-9) { updateUI(); return; }
+  translateWorld(items, [0, 0, v - wr.z0]);
+  render(); commit();
+});
 $('inExH').addEventListener('change', () => { const v = parseFloat($('inExH').value); if (v > 0) setExtrude(v, undefined); else updateUI(); });
 $('inExZ').addEventListener('change', () => { const v = parseFloat($('inExZ').value); if (isFinite(v)) setExtrude(undefined, v); else updateUI(); });
 $('btnExtrude').addEventListener('click', () => setExtrude(parseFloat($('inExH').value), undefined));
@@ -293,6 +402,15 @@ $('btnPlanFolded').addEventListener('click', togglePlanFolded);
 $('btnUnextrude').addEventListener('click', removeExtrude);
 $('inSurfT').addEventListener('change', () => { const v = parseFloat($('inSurfT').value); setSurfaceThickness(v > 0 ? v : 0); });
 $('btnRevolve').addEventListener('click', () => setRevolve(parseFloat($('inRevAng').value)));
+// 上の面（loft.js）：平面図で直す面を、上の面に切り替える／上の面を元に戻す
+$('btnEditTop').addEventListener('click', () => {
+  S.editTop = !S.editTop;
+  $('btnEditTop').classList.toggle('on', S.editTop);
+  if (S.editTop && !NODE_TOOLS.has(S.tool)) setTool('direct');
+  toast(S.editTop ? '平面図で、上の面のアンカー（丸）を直します。もう一度押すと下の面に戻ります' : '平面図で直すのは、下の面（いつものパス）に戻りました');
+  drawOverlay();
+});
+$('btnResetTop').addEventListener('click', resetTop);
 $('inRevAng').addEventListener('change', () => { const v = parseFloat($('inRevAng').value); if (v > 0) setRevolve(v); else updateUI(); });
 for (const [id, prop] of [['inBW', 'width'], ['inBH', 'height']]) {
   $(id).addEventListener('change', () => {

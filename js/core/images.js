@@ -66,7 +66,7 @@ function imgReadFile(file) {
   return new Promise((resolve, reject) => {
     const url = URL.createObjectURL(file);
     const el = new Image();
-    el.onload = () => {
+    el.onload = () => { try {
       const k = Math.min(1, IMG_MAX_PX / Math.max(el.naturalWidth, el.naturalHeight));
       const w = Math.max(1, Math.round(el.naturalWidth * k)), h = Math.max(1, Math.round(el.naturalHeight * k));
       const cv = document.createElement('canvas');
@@ -75,7 +75,7 @@ function imgReadFile(file) {
       URL.revokeObjectURL(url);
       const png = /png|gif|webp/i.test(file.type);   // 透明があるかもしれないものは PNG のまま
       resolve({ src: cv.toDataURL(png ? 'image/png' : 'image/jpeg', 0.88), w, h });
-    };
+    } catch (err) { URL.revokeObjectURL(url); reject(new Error('写真を縮められませんでした（' + err.message + '）')); } };
     el.onerror = () => { URL.revokeObjectURL(url); reject(new Error('写真を読めませんでした（JPG・PNG にしてください）')); };
     el.src = url;
   });
@@ -163,7 +163,7 @@ function imageEl(it) {
   const [a, b, , d] = imgCorners(it), as = imgAsset(it), dd = Geo.itemD(it);
   const m = `matrix(${b.x - a.x} ${b.y - a.y} ${d.x - a.x} ${d.y - a.y} ${a.x} ${a.y})`;
   const pic = as
-    ? `<image href="${as.url}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" transform="${m}" opacity="${S.outline ? 0.15 : it.img.op}" pointer-events="none"/>`
+    ? `<image href="${as.url}" x="0" y="0" width="1" height="1" preserveAspectRatio="none" transform="${m}" opacity="${it.img.op}" pointer-events="none"/>`
     : `<path d="${dd}" fill="#bbb" opacity="0.5" pointer-events="none"/>`;
   // 枠：選ぶための形（塗りは見えないが、中をクリックすると選べる）。アウトライン表示では細い線
   return pic + `<path data-id="${it.id}" d="${dd}" fill="none" stroke="${S.outline ? '#000' : 'none'}" stroke-width="1" vector-effect="non-scaling-stroke"/>`;

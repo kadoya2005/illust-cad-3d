@@ -56,7 +56,9 @@ function dragMove(e, p) {
       f.item.subs = clone(subs);
       const set = S.sel.get(id);
       f.item.subs.forEach((sb, s) => sb.nodes.forEach((n, i) => { if (d.nodesOnly && !(set && set.has(key(s, i)))) return; moveNode(n, dx, dy); }));
+      if (d.orig.tops && d.orig.tops.has(id) && f.item.x3d) f.item.x3d = { ...f.item.x3d, top: clone(d.orig.tops.get(id)) };   // 上の面：丸ごと動かすときは一緒に（アンカーだけのときは下の面だけ）
       if (d.orig.revs && d.orig.revs.has(id)) { f.item.rev = clone(d.orig.revs.get(id)); if (!d.nodesOnly) moveRev(f.item, dx, dy); }
+      else if (!d.nodesOnly && d.orig.tops && d.orig.tops.has(id)) mapTop(f.item, (q) => P(q.x + dx, q.y + dy));
     }
   };
   place();
@@ -131,6 +133,17 @@ function endMarquee() {
       if (!set) { set = new Set(); S.sel.set(it.id, set); }
       set.add(key(s, i));
     }));
+  }
+  // 平面図のダイレクト選択：斜めに寝かせた板のアンカーも、上から見た位置で囲んで選ぶ
+  if (S.drag.mode !== 'items' && !S.input && typeof tiltEditables === 'function') {
+    for (const it of tiltEditables()) {
+      let set = S.sel.get(it.id);
+      it.subs.forEach((sb, s) => sb.nodes.forEach((n, i) => {
+        if (!inR(tiltProj(it, n))) return;
+        if (!set) { set = new Set(); S.sel.set(it.id, set); }
+        set.add(key(s, i));
+      }));
+    }
   }
 }
 

@@ -26,6 +26,14 @@ function fitViews3d() {
   renderViews();
 }
 const isRotated = (id) => { const v = VIEWS.find((w) => w.id === id), r = V3.rot[id]; return Math.abs(r.yaw - v.yaw) > 1e-6 || Math.abs(r.pitch) > 1e-6; };
+// 元の見え方（向き・拡大・ずらし）から変わっているか
+const isViewChanged = (id) => isRotated(id) || Math.abs(V3.kv[id] - 1) > 1e-9 || Math.hypot(V3.pan[id].x, V3.pan[id].y) > 0.5;
+// その図だけ、元の見え方に戻す（全体が見える大きさ・元の向き）
+function resetView3d(id) {
+  const v = VIEWS.find((w) => w.id === id);
+  V3.rot[id] = { yaw: v.yaw, pitch: 0 }; V3.kv[id] = 1; V3.pan[id] = P(0, 0);
+  renderViews();
+}
 
 // ---- three.js の準備 ----
 function initViews3d() {
@@ -55,25 +63,39 @@ function initViews3d() {
 
 // 押し出し1つの形（三角形と輪郭線）。形が変わったときだけ作り直す
 function solidMesh(it) {
-  const key = JSON.stringify(it.subs) + it.rule + JSON.stringify(solidOf(it)) + JSON.stringify(it.plane || null) + JSON.stringify(it.thick || null);   // 置き場所（回したとき）も
+  const fcs = typeof hasFaceCols === 'function' && hasFaceCols(it);
+  const key = JSON.stringify(it.subs) + it.rule + JSON.stringify(solidOf(it)) + JSON.stringify(it.plane || null) + JSON.stringify(it.thick || null) + (fcs ? '|' + it.fill + '|' + it.topFill + '|' + it.botFill : '');   // 置き場所（回したとき）も。面ごとの色があれば色も
   let m = V3.meshes.get(it.id);
   if (m && m.key === key) return m;
   if (m) { if (m.group.parent) m.group.parent.remove(m.group); disposeMesh(m); }   // 古いものを scene から外してから捨てる（残すと跡のように見える）
-  const tris = solidTriangles(it);
+  const ct = fcs ? coloredTris(it) : { tris: solidTriangles(it), cols: null }, tris = ct.tris;
   const pos = new Float32Array(tris.length * 9);
   let o = 0;
   // solidTriangles は [x, 奥行き(上が奥), 高さ] → three.js の [X, Y, Z] = [x, 高さ, 手前]
   for (const t of tris) for (const p of t) { pos[o++] = p[0]; pos[o++] = p[2]; pos[o++] = -p[1]; }
   const geo = new THREE.BufferGeometry();
   geo.setAttribute('position', new THREE.BufferAttribute(pos, 3));
+  if (ct.cols) {   // 面ごとの色（頂点の色。色の無い面は全体の塗り）
+    const base = new THREE.Color(it.fill || '#d9d9d9'), cc = new Float32Array(tris.length * 9);
+    ct.cols.forEach((c, i) => { const k = c ? new THREE.Color(c) : base; for (let j = 0; j < 3; j++) { cc[i * 9 + j * 3] = k.r; cc[i * 9 + j * 3 + 1] = k.g; cc[i * 9 + j * 3 + 2] = k.b; } });
+    geo.setAttribute('color', new THREE.BufferAttribute(cc, 3));
+  }
   geo.computeVertexNormals();
-  const mat = new THREE.MeshLambertMaterial({ color: 0xd9d9d9, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: isWall(it) ? THREE.DoubleSide : THREE.FrontSide });   // 厚みのない面は裏からも見える
+  const mat = new THREE.MeshLambertMaterial({ color: 0xd9d9d9, vertexColors: !!ct.cols, polygonOffset: true, polygonOffsetFactor: 1, polygonOffsetUnits: 1, side: isWall(it) ? THREE.DoubleSide : THREE.FrontSide });   // 厚みのない面は裏からも見える
   const mesh = new THREE.Mesh(geo, mat);
   mesh.userData.id = it.id;
-  const edges = new THREE.LineSegments(new THREE.EdgesGeometry(geo, 25), new THREE.LineBasicMaterial({ color: 0x222222 }));
+  const eg = new THREE.EdgesGeometry(geo, 25);
+  let ecols = null;
+  if (typeof hasEdgeCols === 'function' && hasEdgeCols(it)) {   // 辺ごとの色：折れ目の線の一本一本が、色を付けた辺の上にあればその色（頂点の色）
+    const lines = edgeColLines(it), ep = eg.getAttribute('position').array;
+    ecols = [];
+    for (let k = 0; k + 5 < ep.length; k += 6) ecols.push(edgeColAt(lines, [ep[k], -ep[k + 2], ep[k + 1]], [ep[k + 3], -ep[k + 5], ep[k + 4]]));
+    if (ecols.some(Boolean)) eg.setAttribute('color', new THREE.BufferAttribute(new Float32Array(ecols.length * 6), 3)); else ecols = null;
+  }
+  const edges = new THREE.LineSegments(eg, new THREE.LineBasicMaterial({ color: 0x222222, vertexColors: !!ecols }));
   const group = new THREE.Group();
   group.add(mesh, edges);
-  m = { key, group, mesh, edges };
+  m = { key, group, mesh, edges, ecols };
   V3.meshes.set(it.id, m);
   return m;
 }
@@ -157,9 +179,15 @@ function renderViews() {
     if (m.group.parent !== scene) scene.add(m.group);
     const sel = selIds.has(it.id);
     m.mesh.visible = !S.outline;
-    m.mesh.material.color.set(isSurface(it) ? it.fill || '#d9d9d9' : it.fill || it.stroke || '#d9d9d9');   // 塗りがなければ線の色（線を引き上げた面は、塗りがなければ灰色。線の黒だと形が見えない）
+    if (m.mesh.material.vertexColors) m.mesh.material.color.set(0xffffff); else m.mesh.material.color.set(isSurface(it) ? it.fill || '#d9d9d9' : it.fill || it.stroke || '#d9d9d9');   // 塗りがなければ線の色（線を引き上げた面は、塗りがなければ灰色。線の黒だと形が見えない）
     m.mesh.material.emissive.set(0x000000);   // 選んでいても色は変えない（選択は輪郭の青で分かる）
-    m.edges.material.color.set(sel ? 0x4f80ff : S.outline ? 0x111111 : 0x222222);
+    const ecol = sel ? 0x4f80ff : S.outline ? 0x111111 : 0x222222;
+    if (m.ecols) {   // 辺ごとの色：色の無い辺だけ、いつもの色（選んでいれば青）
+      m.edges.material.color.set(0xffffff);
+      const ca = m.edges.geometry.getAttribute('color'), d = new THREE.Color(ecol);
+      m.ecols.forEach((c, k) => { const cc = c ? new THREE.Color(c) : d; for (let j = 0; j < 2; j++) ca.setXYZ(k * 2 + j, cc.r, cc.g, cc.b); });
+      ca.needsUpdate = true;
+    } else m.edges.material.color.set(ecol);
   }
   // 床の線とアートボード
   syncFlatLines(flats);
@@ -235,6 +263,124 @@ function renderViews() {
   }
 }
 
+// クリックした位置の立体と、その点（三角形の空間 [x, -y, 高さ]）
+function hitViewPoint(id, x, y) {
+  const vw = V3.views[id];
+  if (!vw) return null;
+  const r = vw.box.getBoundingClientRect();
+  const rc = new THREE.Raycaster();
+  rc.setFromCamera(new THREE.Vector2((x / r.width) * 2 - 1, -(y / r.height) * 2 + 1), vw.camera);
+  rc.layers.set(0);
+  const hit = rc.intersectObjects([...V3.meshes.values()].map((m) => m.mesh), false)[0];
+  return hit ? { id: hit.object.userData.id, p: [hit.point.x, -hit.point.z, hit.point.y] } : null;
+}
+// ダイレクト選択ツール：面をクリック → その面のアンカーを選ぶ。返り値：ドラッグ（面を動かす）・true（選んだだけ）・null（面でない）
+function viewFaceDown(id, q, e) {
+  const hv = hitViewPoint(id, q.x, q.y), f = hv && findItem(hv.id);
+  if (!f || f.item.locked || f.layer.locked || !canTop(f.item)) return null;
+  const it = f.item;
+  // 辺の近く（5px）をクリック → その辺の両端のアンカーを選ぶ（線の色はその辺だけ・ドラッグで辺ごと動く）
+  const { D } = viewAxesApp(id);
+  const dep = (w) => w.x * D[0] + w.y * D[1] + w.z * D[2];
+  const ed = pickEdge(it, (w) => localToViewW(id, w), dep, q, 5, dep({ x: hv.p[0], y: -hv.p[1], z: hv.p[2] }) - 1);
+  const fa = ed ? { keys: new Set(edgeKeys(it, ed)), face: null } : faceAnchorKeys(it, hv.p);
+  if (!fa) return null;
+  if (!e.shiftKey) { S.sel.clear(); S.topSel.clear(); }
+  if (!S.sel.has(it.id)) S.sel.set(it.id, new Set());
+  const cur = S.topSel.get(it.id) || new Set();
+  if (e.shiftKey) {
+    const all = [...fa.keys].every((k) => cur.has(k));
+    for (const k of fa.keys) { if (all) cur.delete(k); else cur.add(k); }
+    S.topSel.set(it.id, cur);
+    afterSelect(); render(); updateUI();
+    return true;
+  }
+  S.topSel.set(it.id, new Set(fa.keys));
+  if (fa.face) S.lastFace = { id: it.id, face: fa.face, view: id };   // スペース 2 回で、この面に向ける
+  afterSelect(); render(); updateUI();
+  const td = startTopDrag();
+  if (!td) return true;
+  if (V3.fit) V3.hold = V3.fit;
+  return { type: 'top', view: id, s: q, td, moved: false };
+}
+// 選んだ面に向ける（スペースを 2 回）：その面がこちらを向くように、図の向きを変える（形は変えない）
+//   マウスがある正面図・側面図。平面図にあるときは、面を選んだ図
+function lookAtFace() {
+  const lf = S.lastFace, f = lf && findItem(lf.id);
+  if (!f || !canTop(f.item)) { toast('ダイレクト選択ツールで、正面図・側面図の立体の面をクリックしてから、スペースを 2 回押してください'); return false; }
+  const it = f.item, tmp = hasTop(it) ? it : { ...it, x3d: { ...it.x3d, top: makeTop(it) } };
+  const tris = loftTriangles(tmp), same = (g) => g.kind === lf.face.kind && (g.kind === 'side' ? g.s === lf.face.s && g.seg === lf.face.seg : g.subs.join() === lf.face.subs.join());
+  const n = [0, 0, 0];
+  tris.forEach((t, i) => {
+    if (!same(tris.faces[i])) return;
+    const [a, b, c] = t, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    n[0] += u[1] * v[2] - u[2] * v[1]; n[1] += u[2] * v[0] - u[0] * v[2]; n[2] += u[0] * v[1] - u[1] * v[0];   // 面積の重み付き
+  });
+  if (Math.hypot(...n) < 1e-9) { toast('この面の向きが決められませんでした'); return false; }
+  const hov = VIEWS.map((v) => v.id).find((id) => $(id).matches(':hover'));
+  const id = hov || lf.view;
+  V3.rot[id] = vcRotOf([n[0], n[2], -n[1]], V3.rot[id]);   // 三角形の空間 [x, -y, 高さ] → three.js [x, 高さ, y]
+  renderViews(); updateCursor();
+  toast('選んだ面を、こちらに向けました（図のダブルクリックで元の向き）');
+  return true;
+}
+// ---- 選んだ面を上に向ける（立体そのものを回す。平面図でその面を直すため） ----
+// 選んだ面（S.lastFace）の向き（三角形の空間 [x, -y, 高さ]、面積の重み付き）と、その立体
+function lastFaceNormal() {
+  const lf = S.lastFace, f = lf && findItem(lf.id);
+  if (!f || !canTop(f.item)) return null;
+  const it = f.item, tmp = hasTop(it) ? it : { ...it, x3d: { ...it.x3d, top: makeTop(it) } };
+  const tris = loftTriangles(tmp), same = (g) => g.kind === lf.face.kind && (g.kind === 'side' ? g.s === lf.face.s && g.seg === lf.face.seg : g.subs.join() === lf.face.subs.join());
+  const n = [0, 0, 0];
+  tris.forEach((t, i) => {
+    if (!same(tris.faces[i])) return;
+    const [a, b, c] = t, u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    n[0] += u[1] * v[2] - u[2] * v[1]; n[1] += u[2] * v[0] - u[0] * v[2]; n[2] += u[0] * v[1] - u[1] * v[0];
+  });
+  const L = Math.hypot(...n);
+  return L < 1e-9 ? { it, n: null } : { it, n: n.map((x) => x / L) };
+}
+// 立体を、その中心のまわりに回す（回したあと、いちばん下の高さは回す前と同じにする：床にめり込まないように）
+function rotateKeepFloor(it, axis, ang) {
+  const r0 = worldRange([it]), c = [(r0.x0 + r0.x1) / 2, (r0.y0 + r0.y1) / 2, (r0.z0 + r0.z1) / 2];
+  rotateItemsAxis([it], c, axis, ang);
+  const r1 = worldRange([it]), dz = r0.z0 - r1.z0;
+  if (Math.abs(dz) > 1e-9) translateWorld([it], [0, 0, dz]);
+}
+// 選んだ面を上（平面図のこちら）に向ける。もう上を向いていて、前に回したものなら元の向きに戻す
+function faceUp() {
+  const r = lastFaceNormal();
+  if (!r) { toast('ダイレクト選択ツールで、正面図・側面図の立体の面をクリックしてから、スペースを 2 回押してください'); return false; }
+  if (!r.n) { toast('この面の向きが決められませんでした'); return false; }
+  const it = r.it, w = [r.n[0], -r.n[1], r.n[2]];   // 世界の向き [x, y（下が手前）, 高さ]
+  if (w[2] > 1 - 1e-6) {
+    if (it.faceUp && it.faceUp.length) return faceUpBack();
+    toast('この面は、もう上を向いています'); return false;
+  }
+  let axis = [w[1], -w[0], 0];   // w × 上 [0,0,1]
+  const L = Math.hypot(...axis);
+  axis = L < 1e-9 ? [1, 0, 0] : axis.map((x) => x / L);   // 真下を向いた面は横の軸で半回転
+  const ang = Math.acos(Math.max(-1, Math.min(1, w[2])));
+  rotateKeepFloor(it, axis, ang);
+  it.faceUp = [...(it.faceUp || []), { axis: axis.map((x) => Math.round(x * 1e9) / 1e9), ang: Math.round(ang * 1e9) / 1e9 }];
+  render(); commit();
+  toast('選んだ面が上を向くように、立体を回しました。平面図で直せます（もう一度スペース 2 回か、オブジェクト →「回した向きを元に戻す」で元の向き）');
+  return true;
+}
+// faceUp で回した立体を、元の向きに戻す（あとで動かしていても、向きだけ戻す）
+function faceUpBack() {
+  const ls = selectedItems().filter((it) => it.faceUp && it.faceUp.length);
+  const lf = S.lastFace && findItem(S.lastFace.id);
+  if (!ls.length && lf && lf.item.faceUp && lf.item.faceUp.length) ls.push(lf.item);
+  if (!ls.length) { toast('面を上に向けて回した立体を選んでください'); return false; }
+  for (const it of ls) {
+    for (const st of [...it.faceUp].reverse()) rotateKeepFloor(it, st.axis, -st.ang);
+    delete it.faceUp;
+  }
+  render(); commit();
+  toast('元の向きに戻しました');
+  return true;
+}
 // クリックした位置の立体（いちばん手前）
 function hitView(id, x, y) {
   const vw = V3.views[id];
@@ -247,6 +393,31 @@ function hitView(id, x, y) {
   for (const m of V3.flatCache.values()) for (const o of m.group.children) if (o.isMesh) meshes.push(o);   // 折りたたみの面
   const hit = rc.intersectObjects(meshes, false)[0];
   return hit ? hit.object.userData.id : null;
+}
+// 虫眼鏡で囲んだ枠（図の中の座標）。null で消す
+const zoomBoxBig = (d) => Math.abs(d.b.x - d.s.x) > 4 && Math.abs(d.b.y - d.s.y) > 4;
+function drawZoomBox3d(id, d) {
+  const svg = V3.views[id] && V3.views[id].box.querySelector('.vover');
+  if (!svg) return;
+  const old = svg.querySelector('.zoombox'); if (old) old.remove();
+  if (!d || !zoomBoxBig(d)) return;
+  const r = document.createElementNS('http://www.w3.org/2000/svg', 'rect');
+  r.setAttribute('class', 'zoombox');
+  r.setAttribute('x', Math.min(d.s.x, d.b.x)); r.setAttribute('y', Math.min(d.s.y, d.b.y));
+  r.setAttribute('width', Math.abs(d.b.x - d.s.x)); r.setAttribute('height', Math.abs(d.b.y - d.s.y));
+  r.setAttribute('fill', 'rgba(79,128,255,0.08)'); r.setAttribute('stroke', '#4f80ff'); r.setAttribute('stroke-dasharray', '3 3');
+  svg.appendChild(r);
+}
+function endZoomBox3d(id, d) {
+  drawZoomBox3d(id, null);
+  if (!zoomBoxBig(d)) { zoomView3d(id, d.s.x, d.s.y, V3.kv[id] * (d.alt ? 0.5 : 2)); return; }
+  zoomBox3d(id, Math.min(d.s.x, d.b.x), Math.min(d.s.y, d.b.y), Math.abs(d.b.x - d.s.x), Math.abs(d.b.y - d.s.y));
+}
+// 図の中の枠（x, y, w, h）が、その図いっぱいになるように拡大する
+function zoomBox3d(id, x, y, w, h) {
+  const r = $(id).getBoundingClientRect(), pan = V3.pan[id];
+  V3.pan[id] = P(pan.x + r.width / 2 - (x + w / 2), pan.y + r.height / 2 - (y + h / 2));   // 枠の真ん中を図の真ん中へ
+  zoomView3d(id, r.width / 2, r.height / 2, V3.kv[id] * Math.min(r.width / w, r.height / h));
 }
 // Ctrl＋＋・Ctrl＋－：マウスがある図だけ、真ん中を中心に拡大・縮小
 function zoomStep3d(id, dir) {
@@ -389,7 +560,8 @@ function viewFoldSvg(id) {
 }
 function drawViewBox(id) {
   const svg = V3.views[id].box.querySelector('.vover');
-  const nodes = viewNodesSvg(id) + viewFoldSvg(id) + (typeof thickArrowSvg === 'function' ? thickArrowSvg(id) : '');   // 面の厚みの緑の矢印
+  const nodes = viewNodesSvg(id) + viewFoldSvg(id) + (typeof thickArrowSvg === 'function' ? thickArrowSvg(id) : '')   // 面の厚みの緑の矢印
+    + (displayTool() === 'direct' && !S.hideEdges ? topNodesSvgFrom(viewTopHits(id)) : '');   // 上の面のアンカー（丸）
   const b = !NODE_TOOLS.has(displayTool()) && !S.drawing ? viewBox(id) : null;   // ペンなどでは枠を出さない（イラレと同じ）
   if (!b || S.hideEdges) { svg.innerHTML = nodes; return; }
   const col = findItem(b.items[0].id).layer.color;
@@ -471,6 +643,47 @@ function viewNodesSvg(id) {
   return h;
 }
 
+// ---- 上の面のアンカー（loft.js）：ダイレクト選択ツールで、選んでいる押し出しの上の面の点（丸）を動かす ----
+// どの向きから見ていても、画面の右・上の向きに動く（奥行きはそのまま）。正面図で手前と奥の角が重なって見えるときは、両方一緒に
+function viewAxesApp(id) {
+  const a = vcAxes(V3.rot[id]), app = (v) => [v[0], v[2], v[1]];   // three.js（Y が高さ）→ アプリ（z が高さ）
+  return { R: app(a.x), U: app(a.y), D: app(a.d) };
+}
+function viewTopHits(id) {
+  const { D } = viewAxesApp(id);
+  return topNodeHits((w) => localToViewW(id, w), (w) => w.x * D[0] + w.y * D[1] + w.z * D[2], true);   // 手前ほど大きい。下の面（四角）も
+}
+function viewTopDown(id, q, e) {
+  if (S.hideEdges) return null;
+  const r = pickTopNodes(viewTopHits(id), q, e.shiftKey);
+  if (!r) return null;
+  if (r === 'toggled') { renderViews(); return true; }
+  const td = startTopDrag();
+  if (!td) return true;
+  if (V3.fit) V3.hold = V3.fit;   // ドラッグが終わるまで画面の縮尺を変えない
+  renderViews();
+  return { type: 'top', view: id, s: q, td, moved: false };
+}
+function viewTopMove(d, q, e) {
+  let dx = q.x - d.s.x, dy = q.y - d.s.y;
+  if (!d.moved && Math.hypot(dx, dy) < 3) return;
+  d.moved = true;
+  if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
+  const sc = vScale(d.view), { R, U } = viewAxesApp(d.view);
+  const w = [0, 1, 2].map((k) => R[k] * (dx / sc) - U[k] * (dy / sc));
+  applyTopDrag(d.td, w);
+  const nz = (v) => (Math.abs(v) < 1e-6 ? 0 : v);
+  d.tip = [['横', w[0]], ['奥行き', w[1]], ['高さ', w[2]]].filter(([, v]) => nz(v)).map(([k, v]) => `${k} ${r2(v)}`).join('　') + ' mm';
+  render(); updateUI();
+}
+function endViewTop(d, cancel) {
+  V3.hold = null;
+  if (cancel) cancelTopDrag(d.td);
+  render();
+  if (!cancel && d.moved) commit();
+  updateUI();
+}
+
 // ---- 正面図・側面図のペン（ペンツールそのものは平面図と同じ。作業平面の 2D の座標を渡すだけ） ----
 // 描く平面：描いている途中のパス → 選んでいるパス → この図で前に使った平面 → アートボードの真ん中の奥行き
 function viewPenPlane(id) {
@@ -528,7 +741,7 @@ const viewRight = (id) => (id === 'viewFront' ? [1, 0, 0] : [0, -1, 0]);   // �
 const canRotate = (items) => items.length && !items.some((it) => it.rev || it.fold || (typeof FOLD_SHOW !== 'undefined' && FOLD_SHOW.has(it.id)));
 function hitViewRotate(id, q) {
   const b = viewBox(id);
-  if (!b || !editable(id) || !canRotate(b.items)) return null;
+  if (!b || !canRotate(b.items)) return null;   // 回して見ている図でも回せる（軸は見ている向き）
   if (q.x > b.x0 && q.x < b.x1 && q.y > b.y0 && q.y < b.y1) return null;
   const cs = { nw: [b.x0, b.y0], ne: [b.x1, b.y0], se: [b.x1, b.y1], sw: [b.x0, b.y1] };
   for (const [k, [x, y]] of Object.entries(cs)) if (Math.hypot(x - q.x, y - q.y) <= 18) return k;
@@ -604,35 +817,15 @@ function scaleViewXf3d(d, q, e) {
   }
   if (e.shiftKey && aU != null && aZ != null) { const k = Math.max(Math.abs(kx), Math.abs(kz)); kx = k; kz = k; }
   kx = Math.max(0.01, kx); kz = Math.max(0.01, kz);
-  // 伸ばし方（世界の軸ごとの比率）。板の向きが直角のまま保てるか、パスごとに確かめる
+  // 伸ばし方（世界の軸ごとの比率）。板の向きが直角のまま保てないときは同じ比率に（その図の 2 軸、だめなら 3 軸とも）
   const Ls = (kh, kv) => (ax === 'x' ? [kh, 1, kv] : [1, kh, kv]);
-  const ortho = (L) => items.every((it) => {
-    const pl = planeOf(it), n = planeNormal(pl);
-    const [a, b, c] = [pl.u, pl.v, n].map((w) => [w[0] * L[0], w[1] * L[1], w[2] * L[2]]);
-    const eps = 1e-6 * Math.max(...L) ** 2;
-    return Math.abs(v3dot(a, b)) < eps && Math.abs(v3dot(a, c)) < eps && Math.abs(v3dot(b, c)) < eps;
-  });
-  let same = false;
-  if (!ortho(Ls(kx, kz))) {
-    same = true;   // 縦横同じ比率に（足りない向きは真ん中を中心に）
-    const k = aU != null && aZ != null ? Math.max(kx, kz) : aU != null ? kx : kz;
-    kx = k; kz = k;
-    if (aU == null) aU = (lo + hi) / 2;
-    if (aZ == null) aZ = (zMin + zMax) / 2;
-  }
-  const L = Ls(kx, kz);
-  const c = ax === 'x' ? [aU ?? 0, 0, aZ ?? 0] : [0, aU ?? 0, aZ ?? 0];
-  const M = (w) => w.map((x, i) => c[i] + (x - c[i]) * L[i]);
-  const Lv = (w) => w.map((x, i) => x * L[i]);
-  for (const it of items) {
-    toPlaneForm(it);
-    const pl = it.plane, n = planeNormal(pl);
-    const lu = Lv(pl.u), lv = Lv(pl.v), su = v3len(lu), sv = v3len(lv), sn = v3len(Lv(n));
-    mapItem(it, (p) => P(p.x * su, p.y * sv));
-    if (it.x3d) it.x3d = { ...it.x3d, z0: it.x3d.z0 * sn, h: Math.max(0.1, it.x3d.h * sn) };
-    it.plane = { o: tidy(M(pl.o).map((x) => Math.round(x * 1e9) / 1e9)), u: tidy(v3mul(lu, 1 / su)), v: tidy(v3mul(lv, 1 / sv)) };
-    fromPlaneForm(it);
-  }
+  const k = aU != null && aZ != null ? Math.max(kx, kz) : aU != null ? kx : kz;
+  const ch = chooseScale(items, Ls(kx, kz), k, ax === 'x' ? [1, 0, 1] : [0, 1, 1]);
+  const same = ch.same;
+  if (same) { if (aU == null) aU = (lo + hi) / 2; if (aZ == null) aZ = (zMin + zMax) / 2; }
+  const dMid = ax === 'x' ? bb.y + bb.h / 2 : bb.x + bb.w / 2;   // 奥行きの真ん中（3 軸とも伸ばすとき）
+  const c = ax === 'x' ? [aU ?? 0, dMid, aZ ?? 0] : [dMid, aU ?? 0, aZ ?? 0];
+  scaleItems3d(items, c, ch.L);
   const nr = selRange();
   d.tip = `${ax === 'x' ? '幅' : '奥行き'} ${r2(ax === 'x' ? nr.bb.w : nr.bb.h)} mm　高さ ${r2(nr.zMax - nr.zMin)} mm` + (same ? '　（傾いているので縦横同じ比率）' : '');
   render(); updateUI();
@@ -643,7 +836,10 @@ function startViewRotate(id, corner, q) {
   if (V3.fit) V3.hold = V3.fit;
   const c = [sr.bb.x + sr.bb.w / 2, sr.bb.y + sr.bb.h / 2, (sr.zMin + sr.zMax) / 2];
   const b = viewBox(id);
-  return { type: 'vxf', kind: 'rotate', view: id, corner, s: q, sr, moved: false, c, sc: P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2),
+  // 回す軸：画面に向かう向き（回し始めたときの見る向きで決める）。正面図なら奥行き、真上から見ていれば縦の軸
+  //   three.js の向き d（こちら向き）→ アプリの座標（x＝X、y＝Z、z＝Y）。座標の向きが入れかわるので、反時計回りが + になるよう逆向きに
+  const dd = vcAxes(V3.rot[id]).d, axis = [-dd[0], -dd[2], -dd[1]];
+  return { type: 'vxf', kind: 'rotate', view: id, corner, s: q, sr, moved: false, c, axis, sc: P((b.x0 + b.x1) / 2, (b.y0 + b.y1) / 2),
     snap: new Map(sr.items.map((it) => [it.id, clone({ subs: it.subs, plane: it.plane || null, fold: it.fold || null, x3d: it.x3d || null })])) };
 }
 function rotateViewXf(d, q, e) {
@@ -653,7 +849,7 @@ function rotateViewXf(d, q, e) {
   let deg = ((a1 - a0) * 180) / Math.PI;
   deg = ((deg + 540) % 360) - 180;
   if (e.shiftKey) deg = Math.round(deg / 45) * 45;
-  rotateItems3d(d.sr.items, d.view, d.c, (deg * Math.PI) / 180);
+  rotateItemsAxis(d.sr.items, d.c, d.axis, (deg * Math.PI) / 180);
   d.tip = `回転 ${r2(deg)}°`;
   render(); updateUI();
 }
@@ -831,8 +1027,9 @@ function moveViewXf(d, q, e) {
         const t = d.ft.get(it.id);
         if (t && !it.x3d) { const z0 = aZ + (0 - aZ) * kz, z1 = aZ + (t - aZ) * kz; it.fold = { ...it.fold, t: Math.max(0.1, Math.abs(z1 - z0)) }; continue; }   // 板の厚み（板は面から動かない）
         if (!it.x3d) continue;
-        const z0 = aZ + (it.x3d.z0 - aZ) * kz, z1 = aZ + (it.x3d.z0 + it.x3d.h - aZ) * kz;
+        const z0 = aZ + (it.x3d.z0 - aZ) * kz, z1 = aZ + (it.x3d.z0 + it.x3d.h - aZ) * kz, oh = it.x3d.h;
         it.x3d = { ...it.x3d, z0: Math.min(z0, z1), h: Math.max(0.1, Math.abs(z1 - z0)) };
+        scaleTopZ(it, it.x3d.h / oh);   // 上の面の高さも同じ比率で
       }
     }
     if (create) {
@@ -908,8 +1105,9 @@ for (const v of VIEWS) {
     // 虫眼鏡：Ctrl+Space（Alt も押すと縮小）、またはズームツール（Z）。クリックした所を中心に
     const zoomTool = e.button === 0 && ((S.spaceDown && (e.ctrlKey || e.metaKey)) || (!S.spaceDown && S.tool === 'zoom'));
     if (zoomTool) {
-      e.preventDefault();
-      zoomView3d(v.id, q.x, q.y, V3.kv[v.id] * (e.altKey ? 0.5 : 2));
+      // クリック：2 倍（Alt で半分）。ドラッグ：囲んだ所がその図いっぱいになる（イラレと同じ）
+      e.preventDefault(); grab();
+      drag = { type: 'zoombox', s: q, b: q, alt: e.altKey };
       return;
     }
     if (e.button === 0 && ((S.spaceDown && e.shiftKey) || (!S.spaceDown && S.tool === 'rotView'))) {   // Shift+Space か回転ビューツール
@@ -937,6 +1135,10 @@ for (const v of VIEWS) {
     const th = typeof thickHit === 'function' && thickHit(v.id, q);
     if (th) { grab(); drag = th; renderViews(); return; }
     if (V3.thick && V3.thick.view === v.id) V3.thick = null;
+    // ダイレクト選択ツール：上の面のアンカー（丸）をつかむ（どの向きから見ていても）
+    if (effectiveTool(e) === 'direct') { const td = viewTopDown(v.id, q, e); if (td) { if (td !== true) { grab(); drag = td; } return; } }
+    // ダイレクト選択ツールで立体の面をクリック：その面のアンカーだけを選ぶ（ドラッグでその面を動かす）。Shift で足す・外す
+    if (effectiveTool(e) === 'direct' && !S.hideEdges) { const fd = viewFaceDown(v.id, q, e); if (fd) { if (fd !== true) { grab(); drag = fd; } return; } }
     // ペン：その図の向きの板の上に描く（回して見ているときは描けない）
     if (effectiveTool(e) === 'pen') {
       if (!editable(v.id)) { toast('回して見ている図では描けません（ダブルクリックで戻す）'); return; }
@@ -956,13 +1158,12 @@ for (const v of VIEWS) {
     const hd = !e.shiftKey && hitViewHandle(v.id, q);
     if (hd) { grab(); drag = startViewXf(v.id, 'scale', hd, q); return; }
     // 枠の角の少し外：回す
-    const rz = !e.shiftKey && SEL_TOOLS.has(effectiveTool(e)) && hitViewRotate(v.id, q);
+    const rz = !e.shiftKey && !NODE_TOOLS.has(effectiveTool(e)) && hitViewRotate(v.id, q);   // 枠が出ているツールなら、どれでも角の外で回せる
     if (rz) { grab(); drag = startViewRotate(v.id, rz, q); return; }
     // 回転ツール（R）：どこをドラッグしても、選んだものを枠の真ん中で回す（Shift で 45° ずつ）
     if (effectiveTool(e) === 'rotate') {
       const sr = selRange();
       if (!sr) { toast('先に回すものを選んでください'); return; }
-      if (!editable(v.id)) { toast('回して見ている図では回せません（ダブルクリックで戻す）'); return; }
       if (!canRotate(sr.items)) { toast('折りたたみの面・回転体は、正面図・側面図ではまだ回せません'); return; }
       grab(); drag = startViewRotate(v.id, null, q);
       return;
@@ -1030,8 +1231,10 @@ for (const v of VIEWS) {
     // キーを離したのが伝わらなかったとき（Ctrl+G のあとなど）も、マウスを動かせば正しい状態に戻す
     if (!drag && ((e.ctrlKey || e.metaKey) !== !!S.keys.ctrl || e.altKey !== !!S.keys.alt || e.shiftKey !== !!S.keys.shift)) refreshMods(e);
     if (!drag) { hoverView(v.id, q); return; }
+    if (drag.type === 'zoombox') { drag.b = q; drawZoomBox3d(v.id, drag); return; }
     if (drag.type === 'pen') { viewPenMove(e, q); return; }
     if (drag.type === 'thick') { showTip(v.id, q, thickMove(drag, q, e)); return; }
+    if (drag.type === 'top') { viewTopMove(drag, q, e); showTip(v.id, q, drag.moved ? drag.tip : ''); return; }
     // 折り線の上から動かし始めた：面を選んで、移動に切り替える
     if (drag.type === 'hingeOrMove') {
       if (Math.hypot(q.x - drag.s.x, q.y - drag.s.y) < 3) return;
@@ -1072,12 +1275,16 @@ for (const v of VIEWS) {
       if (drag.type === 'vxf' && drag.moved) { if (drag.kind === 'move3d' || drag.kind === 'rotate' || drag.kind === 'scale3d') moveViewXf3dReset(drag); else { restoreFrom(drag.subs); for (const it of drag.sr.items) { const o = drag.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; } restorePlateT(drag); } }
       if (drag.type === 'pen') endViewPen(e, local(e));
       if (drag.type === 'thick') thickEnd(drag, true);
+      if (drag.type === 'top') endViewTop(drag, true);
+      if (drag.type === 'zoombox') drawZoomBox3d(v.id, null);
       V3.hold = null; V3.grabLine = null; V3.handleActive = null; showTip(v.id, null, '');
       drag = null; render(); updateUI(); updateCursor();
       return;
     }
+    if (drag.type === 'zoombox') { drag.b = local(e); endZoomBox3d(v.id, drag); }
     if (drag.type === 'pen') endViewPen(e, local(e));
     if (drag.type === 'thick') { thickEnd(drag, false); showTip(v.id, null, ''); }
+    if (drag.type === 'top') { endViewTop(drag, false); showTip(v.id, null, ''); }
     if (drag.type === 'hingeOrMove') {   // 動かさずに離した：折り線をオレンジに（もう一度で外す）
       const k = hingeKey(drag.hh.A, drag.hh.B);
       S.foldHinge = S.foldHinge === k ? null : k;
@@ -1093,9 +1300,11 @@ for (const v of VIEWS) {
   el.addEventListener('pointercancel', end);
   el.addEventListener('pointerleave', () => { if (!drag) el.dataset.hover = ''; updateViewsCursor(); });
   // ダブルクリック：回して見ているときは元の向きに戻す。元の向きのときは、面に厚みを付ける緑の矢印を出す
+  // ダブルクリック：線を引き上げた面なら緑の矢印（面の厚み）、それ以外はその図を元の見え方に戻す（全体が見える大きさ・元の向き）
   el.addEventListener('dblclick', (e) => {
-    if (isRotated(v.id)) { V3.rot[v.id] = { yaw: v.yaw, pitch: 0 }; renderViews(); return; }
-    if (SEL_TOOLS.has(S.tool) && typeof thickDblClick === 'function') thickDblClick(v.id, local(e));
+    const q = local(e);
+    if (!isRotated(v.id) && SEL_TOOLS.has(S.tool) && typeof thickPick === 'function') { const a = thickPick(v.id, q); if (a && !a.err) { thickDblClick(v.id, q); return; } }
+    resetView3d(v.id);
   });
   el.addEventListener('contextmenu', (e) => e.preventDefault());
   el.addEventListener('wheel', (e) => {
@@ -1127,7 +1336,7 @@ function updateViewsCursor() {
 function hoverView(id, q) {
   if (!V3.ok) return;
   const busy = S.spaceDown || S.tool === 'zoom' || S.tool === 'hand' || S.tool === 'rotView';
-  const rz = busy || !SEL_TOOLS.has(S.tool) ? null : !hitViewHandle(id, q) && hitViewRotate(id, q);
+  const rz = busy || NODE_TOOLS.has(displayTool()) ? null : !hitViewHandle(id, q) && hitViewRotate(id, q);
   $(id).dataset.hover = busy ? '' : hitViewHandle(id, q) || (rz ? 'rot-' + rz : '');
   const ah = !busy && hitViewHandle(id, q) === 'n' && (viewBox(id) || {}).arrow ? id : null;   // 押し出しの矢印にマウスが乗ったら青
   if (ah !== (V3.arrowHover || null)) { V3.arrowHover = ah; drawViewBox(id); }

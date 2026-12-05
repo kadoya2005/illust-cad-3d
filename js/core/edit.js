@@ -2,8 +2,8 @@
 // イラレCAD：編集の操作（変形・重ね順・グループ・パスファインダー・色・貼り付けなど）
 
 // ================= 編集の基本操作 =================
-function snapshotSel() { const m = new Map(); m.revs = new Map(); for (const it of selectedItems()) { m.set(it.id, clone(it.subs)); if (it.rev) m.revs.set(it.id, clone(it.rev)); } return m; }   // 回転体の軸も覚える
-function restoreFrom(orig) { for (const [id, subs] of orig) { const f = findItem(id); if (!f) continue; f.item.subs = clone(subs); if (orig.revs && orig.revs.has(id)) f.item.rev = clone(orig.revs.get(id)); } }
+function snapshotSel() { const m = new Map(); m.revs = new Map(); m.tops = new Map(); for (const it of selectedItems()) { m.set(it.id, clone(it.subs)); if (it.rev) m.revs.set(it.id, clone(it.rev)); if (it.x3d && it.x3d.top) m.tops.set(it.id, clone(it.x3d.top)); } return m; }   // 回転体の軸・上の面も覚える
+function restoreFrom(orig) { for (const [id, subs] of orig) { const f = findItem(id); if (!f) continue; f.item.subs = clone(subs); if (orig.revs && orig.revs.has(id)) f.item.rev = clone(orig.revs.get(id)); if (orig.tops && orig.tops.has(id) && f.item.x3d) f.item.x3d = { ...f.item.x3d, top: clone(orig.tops.get(id)) }; } }
 
 function duplicateSelection() {
   const tops = selectedTops();
@@ -21,6 +21,7 @@ function duplicateSelection() {
 }
 
 function insertNode(it, s, seg, t) {
+  if (typeof topInsert === 'function') topInsert(it, s, seg, t);   // 上の面の同じ辺にも足す
   const sb = it.subs[s], n = sb.nodes, L = n.length;
   const a = n[seg], b = n[(seg + 1) % L];
   let nn;
@@ -36,13 +37,32 @@ function insertNode(it, s, seg, t) {
     nn.hin = hp(l[2], m); nn.hout = hp(r[1], m);
     b.hin = hp(r[2], b);
   }
+  if (a.z || b.z) { const z = (a.z || 0) + ((b.z || 0) - (a.z || 0)) * t; if (Math.abs(z) > 1e-9) nn.z = z; }   // 板から浮かせた角のあいだ（上の面を独立させた立体）
+  for (const f of ['fc', 'ecb', 'ect']) if (a[f]) nn[f] = a[f];   // 面ごと・辺ごとの色：分けた辺の両方に同じ色
   n.splice(seg + 1, 0, nn);
   return key(s, seg + 1);
 }
 
+// オブジェクト → アンカーポイントの追加（イラレと同じ）：選んだパスの、すべての辺の真ん中にアンカーを足す
+//   形は変わらない。上の面を独立させた立体は、上の面の辺にも足す（insertNode）
+function addAnchorsToSelection() {
+  const its = selectedItems().filter((it) => !it.img && it.subs.some((sb) => sb.nodes.length >= 2));
+  if (!its.length) { toast('アンカーを足すパスを選んでください'); return; }
+  let n = 0;
+  for (const it of its) {
+    it.subs.forEach((sb, s) => {
+      const L = sb.nodes.length, segs = sb.closed ? L : L - 1;
+      for (let seg = segs - 1; seg >= 0; seg--) { insertNode(it, s, seg, 0.5); n++; }   // 後ろから足すと、前の番号がずれない
+    });
+    S.sel.set(it.id, new Set());
+  }
+  render(); commit(); updateUI();
+  toast(`アンカーポイントを ${n} 個足しました`);
+}
 // アンカー削除ツール：形をつないだまま消す
 function removeAnchorKeepShape(it, s, i) {
   const sb = it.subs[s];
+  if (typeof topRemove === 'function') topRemove(it, s, i);   // 上の面からも
   sb.nodes.splice(i, 1);
   if (sb.nodes.length < 2) it.subs.splice(s, 1);
   if (!it.subs.length) removeItem(it.id); else S.sel.set(it.id, new Set());
@@ -50,20 +70,21 @@ function removeAnchorKeepShape(it, s, i) {
 
 // Delete キー（ダイレクト選択）：選んだアンカーとそこにつながる線を消す
 function deleteSelectedNodes(it, set) {
-  const out = [];
+  const out = [], top = it.x3d && it.x3d.top, outTop = [];   // 上の面も同じように分ける
   it.subs.forEach((sb, s) => {
-    const n = sb.nodes;
+    const n = sb.nodes, tn = top && top[s];
     const del = n.map((_, i) => set.has(key(s, i)));
-    if (!del.some(Boolean)) { out.push(sb); return; }
+    if (!del.some(Boolean)) { out.push(sb); if (tn) outTop.push(tn); return; }
     if (del.every(Boolean)) return;
     let order = [...n.keys()];
     if (sb.closed) { const f = del.indexOf(true); order = order.slice(f + 1).concat(order.slice(0, f + 1)); }
-    let run = [];
-    const flush = () => { if (run.length >= 2) out.push({ nodes: run, closed: false }); run = []; };
-    for (const i of order) { if (del[i]) flush(); else run.push(n[i]); }
+    let run = [], runT = [];
+    const flush = () => { if (run.length >= 2) { out.push({ nodes: run, closed: false }); if (tn) outTop.push(runT); } run = []; runT = []; };
+    for (const i of order) { if (del[i]) flush(); else { run.push(n[i]); if (tn) runT.push(tn[i]); } }
     flush();
   });
   it.subs = out;
+  if (top) it.x3d = { ...it.x3d, top: outTop };
 }
 
 function deleteSelection() {
@@ -85,6 +106,7 @@ function deleteSelection() {
 
 function nudge(dx, dy, dup) {
   if (!S.sel.size) return;
+  if (!NODE_TOOLS.has(S.tool) && selHasTilted()) { nudge3d(dx, dy, dup); return; }   // 立てたものを含む：3D で水平に
   if (dup) duplicateSelection();
   const nodeMode = NODE_TOOLS.has(S.tool) && !dup;
   for (const it of selectedItems()) {
@@ -251,6 +273,7 @@ const PF_NAMES = { unite: '合体', minusFront: '前面オブジェクトで型�
 function styleOf(n) { const ls = leaves([n]); const it = ls[ls.length - 1]; return { fill: it.fill, stroke: it.stroke, sw: it.sw }; }
 function pathfinder(op) {
   if (selectedItems().some((it) => it.img)) { toast('写真はパスファインダーに使えません。写真を選ぶのをやめてください'); return; }
+  if (refuseTop(selectedItems(), 'パスファインダー')) return;
   const tops = selectedTops();
   const need = op === 'divide' || op === 'trim' ? 1 : 2;
   if (tops.length < need) { toast(`${PF_NAMES[op]}には、${need === 2 ? '2つ以上の' : ''}オブジェクトを選んでください`); return; }
@@ -280,7 +303,11 @@ function pathfinder(op) {
 // ---- 色 ----
 function setColor(which, val, doCommit = true) {
   S[which] = val; S.activeColor = which;
-  for (const it of selectedItems()) it[which] = val;
+  const faces = which === 'fill' && typeof selectedFaces === 'function' ? selectedFaces() : [];
+  const edges = which === 'stroke' && typeof selectedEdges === 'function' ? selectedEdges() : [];
+  if (faces.length) setFaceFill(faces, val);   // ダイレクト選択ツールで面を選んでいるときは、その面だけ
+  else if (edges.length) setEdgeStroke(edges, val);   // 辺（両端のアンカー）を選んでいるときは、その辺だけ
+  else for (const it of selectedItems()) it[which] = val;
   renderArt();
   if (doCommit) commit(); else updateUI();
 }
@@ -409,6 +436,7 @@ function distributeSpacing(axis, gap) {
 function applyOffset(delta, join, miter, preview) {
   const items = selectedItems().filter((it) => !it.img);   // 写真はオフセットしない
   if (!items.length) return;
+  if (!preview && refuseTop(items, 'パスのオフセット')) return;
   const made = [];
   for (const it of items) {
     const subs = offsetSubs(it, delta, join, miter);

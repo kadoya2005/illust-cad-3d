@@ -47,6 +47,8 @@ stage.addEventListener('pointerdown', (e) => {
     for (const h of FOLD_HINGES) { const [a, b] = planHingePts(h); const d = segDist(p, a, b); if (d < bd) { bd = d; hingeHit = h; } }
     if (hingeHit) { S.foldHinge = hingeKey(hingeHit.A, hingeHit.B); S.foldHingeAuto = false; }
   }
+  // 立てた（傾けた）立体：上から見た形で選ぶ・水平に動かす・枠で回す・伸ばす（plan3d.js）
+  if ((t === 'select' || t === 'direct') && plan3dDown(e, p, sp)) { drawOverlay(); updateCursor(); return; }
   Tools[t].down(e, p, sp);
   // 面を選ぶと自動でその面の折り線がオレンジになるが、折り線そのものをクリックしたときはそちらを使う
   if (hingeHit) { S.foldHinge = hingeKey(hingeHit.A, hingeHit.B); S.foldHingeAuto = false; FOLD_AUTO_SIG = [...S.sel.keys()].join(); render(); }

@@ -23,6 +23,15 @@ function zoomAt(sp, nz) {
   view.z = nz; placeDocAt(d, sp);
   renderView();
 }
+// 画面の枠（x, y, w, h：画面の座標）が、平面図いっぱいになるように拡大する
+function zoomToScreenRect(x, y, w, h) {
+  const r = stage.getBoundingClientRect();
+  if (!w || !h || !r.width) return;
+  const c = toDoc(P(x + w / 2, y + h / 2));
+  view.z = Math.min(64 * ZOOM_UNIT, Math.max(0.03125 * ZOOM_UNIT, view.z * Math.min(r.width / w, r.height / h)));
+  placeDocAt(c, stageCenter());
+  renderView();
+}
 function zoomStep(dir, sp) {
   const zs = ZOOMS.map((z) => z * ZOOM_UNIT);
   const nz = dir > 0 ? zs.find((z) => z > view.z * 1.001) || zs[zs.length - 1] : [...zs].reverse().find((z) => z < view.z / 1.001) || zs[0];
@@ -41,11 +50,82 @@ function fitView() {
   renderView();
 }
 
+// 色を k 倍に暗くする（#rgb・#rrggbb。読めない色はそのまま）
+function shadeCol(c, k) {
+  let m = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(c || '');
+  if (!m) return c;
+  let h = m[1]; if (h.length === 3) h = h.replace(/./g, (x) => x + x);
+  const v = [0, 2, 4].map((i) => Math.max(0, Math.min(255, Math.round(parseInt(h.slice(i, i + 2), 16) * k))));
+  return '#' + v.map((x) => x.toString(16).padStart(2, '0')).join('');
+}
+// 立体を真上から見た形（平面図）：上を向いた三角形を低い順に塗り（傾きで少し暗く）、折れ目と輪郭の辺を重ねる
+//   低い順に描くので、隠れた所は上の面に隠れて見えない
+function planSolidSvg(it) {
+  const ct = typeof coloredTris === 'function' ? coloredTris(it) : { tris: solidTriangles(it), cols: null }, tris = ct.tris;
+  if (!tris.length) return '';
+  const base = it.fill && it.fill !== 'none' ? it.fill : '#e6e6e6';
+  const colOf = (i) => (ct.cols && ct.cols[i]) || base;   // 面ごとの色
+  const nor = tris.map(([a, b, c]) => {
+    const u = [b[0] - a[0], b[1] - a[1], b[2] - a[2]], v = [c[0] - a[0], c[1] - a[1], c[2] - a[2]];
+    const n = [u[1] * v[2] - u[2] * v[1], u[2] * v[0] - u[0] * v[2], u[0] * v[1] - u[1] * v[0]], l = Math.hypot(...n) || 1;
+    return n.map((x) => x / l);
+  });
+  // 上を向いた三角形を、同じ平面ごとにまとめる（1 つのパスで塗ると、つなぎ目が見えない）
+  const groups = new Map();
+  tris.forEach((t, i) => {
+    const n = nor[i];
+    if (n[2] <= 1e-4) return;
+    const d = n[0] * t[0][0] + n[1] * t[0][1] + n[2] * t[0][2];
+    const k = n.map((x) => Math.round(x * 500)).join(',') + ',' + Math.round(d * 20) + ',' + colOf(i);
+    let g = groups.get(k); if (!g) groups.set(k, (g = { tris: [], z: 0, n, c: colOf(i) })); g.tris.push(i); g.z += t[0][2] + t[1][2] + t[2][2];
+  });
+  const gs = [...groups.values()].sort((p, q) => p.z / p.tris.length - q.z / q.tris.length);
+  const order = new Map();
+  gs.forEach((g, k) => { for (const i of g.tris) order.set(i, k); });
+  // 辺：両側の三角形の向きが 20° より違う所と、片側しかない所（描く順の最後の面のあとに描く）
+  const key = (p) => p.map((x) => Math.round(x * 1000)).join(',');
+  const edges = new Map();
+  tris.forEach((t, i) => { for (let k = 0; k < 3; k++) { const a = t[k], b = t[(k + 1) % 3], ka = key(a), kb = key(b); if (ka === kb) continue; const kk = ka < kb ? ka + '|' + kb : kb + '|' + ka; let e = edges.get(kk); if (!e) edges.set(kk, (e = { a, b, t: [] })); e.t.push(i); } });
+  const after = new Map();
+  for (const e of edges.values()) {
+    const vt = e.t.filter((i) => order.has(i));
+    if (!vt.length) continue;
+    const crease = e.t.length !== 2 || nor[e.t[0]].reduce((s, x, k) => s + x * nor[e.t[1]][k], 0) < Math.cos(20 * Math.PI / 180);
+    if (!crease) continue;
+    const last = Math.max(...vt.map((i) => order.get(i)));
+    if (!after.has(last)) after.set(last, []);
+    after.get(last).push(e);
+  }
+  const ec = it.stroke && it.stroke !== 'none' ? it.stroke : shadeCol(base, 0.55);
+  const elines = typeof edgeColLines === 'function' ? edgeColLines(it) : [];   // 辺ごとの色
+  const pt = (p) => `${fmt(p[0])} ${fmt(-p[1])}`;
+  let h = '';
+  gs.forEach((g, k) => {
+    const col = shadeCol(g.c, 0.7 + 0.3 * g.n[2]);
+    const d = g.tris.map((i) => { const t = tris[i]; return `M${pt(t[0])}L${pt(t[1])}L${pt(t[2])}Z`; }).join('');
+    h += `<path d="${d}" fill="${col}" fill-rule="nonzero" stroke="${col}" stroke-width="0.5" stroke-linejoin="round" vector-effect="non-scaling-stroke"/>`;
+    for (const e of after.get(k) || []) h += `<path d="M${pt(e.a)}L${pt(e.b)}" fill="none" stroke="${edgeColAt(elines, e.a, e.b) || ec}" stroke-width="1" stroke-linecap="round" vector-effect="non-scaling-stroke"/>`;
+  });
+  return `<g pointer-events="none">${h}</g>`;
+}
+// 平面図で、上から見た立体の形で描くもの：床に平行でない立体と、上の面を独立させた立体（折りたたみの面は除く）
+const planAsSolid = (it) => !S.outline && !it.fold && !!solidOf(it) && (!onTop(it) || (typeof hasTop === 'function' && (hasTop(it) || hasFaceCols(it) || hasEdgeCols(it))));   // 面ごと・辺ごとの色があるものも
+
 function pathEl(it) {
   if (it.img) return imageEl(it);   // 写真
+  if (planAsSolid(it)) {
+    // 床の上のもの（上の面を独立させた立体）は、選べるように元のパスも見えない線で置く
+    const hit = onTop(it) ? `<path data-id="${it.id}" d="${Geo.itemD(it)}" fill="none" fill-rule="${it.rule}" stroke="none"/>` : '';
+    return hit + planSolidSvg(it);
+  }
   // 床に平行でないパス（正面図・側面図に描いたもの）は、真上から見た線を薄く出すだけ（平面図では選べない）
-  if (!onTop(it)) return `<path d="${planProjD(it)}" fill="none" stroke="${it.stroke || it.fill || '#888'}" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
+  if (!onTop(it)) return `<path d="${typeof hasTop === 'function' && hasTop(it) ? loftPlanD(it) : planProjD(it)}" fill="none" stroke="${S.outline ? '#000' : it.stroke || it.fill || '#888'}" stroke-opacity="0.45" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
   const d = Geo.itemD(it);
+  // 上の面を独立させた立体（アウトライン表示のとき）：上の面の輪郭を点線で重ねる
+  if (typeof hasTop === 'function' && hasTop(it) && extrudeOf(it)) {
+    const tp = `<path d="${loftPlanD(it)}" fill="none" stroke="#000" stroke-opacity="0.6" stroke-width="1" stroke-dasharray="3 2" vector-effect="non-scaling-stroke" pointer-events="none"/>`;
+    return `<path data-id="${it.id}" d="${d}" fill="none" fill-rule="${it.rule}" stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke"/>` + tp;
+  }
   if (S.outline) return `<path data-id="${it.id}" d="${d}" fill="none" fill-rule="${it.rule}" stroke="#000" stroke-width="1" vector-effect="non-scaling-stroke"/>`;
   return `<path data-id="${it.id}" d="${d}" fill="${it.fill || 'none'}" fill-rule="${it.rule}" stroke="${it.stroke || 'none'}" stroke-width="${it.sw}" stroke-miterlimit="10"/>`;
 }
@@ -249,7 +329,13 @@ function drawOverlay() {
   }
   // 平面図で扱うのは床に平行なパスだけ。ほかの平面のものは、真上から見た線を選択の色で出す
   const allSel = selectedItems(), items = allSel.filter(onTop);
-  for (const it of S.hideEdges ? [] : allSel) if (!onTop(it)) h += `<path d="${planProjD(it, sp)}" fill="none" stroke="${findItem(it.id).layer.color}" stroke-width="1"/>`;
+  for (const it of S.hideEdges ? [] : allSel) if (!onTop(it) && !(nodeTool && hasTop(it))) h += `<path d="${hasTop(it) ? loftPlanD(it, sp) : planProjD(it, sp)}" fill="none" stroke="${findItem(it.id).layer.color}" stroke-width="1"/>`;
+  if (nodeTool && !S.hideEdges && typeof tiltNodesSvg === 'function') h += tiltNodesSvg();   // 斜めに寝かせた板のアンカー（上から見た位置）
+  // 上の面を独立させた立体：上の面の輪郭。「上の面を直す」のときは、上の面のアンカー（丸）も
+  if (!S.hideEdges && typeof planTopSvg === 'function') {
+    if (nodeTool) h += planTopSvg();
+    else for (const it of allSel) if (hasTop(it) && onTop(it)) h += `<path d="${loftPlanD(it, sp)}" fill="none" stroke="${findItem(it.id).layer.color}" stroke-width="1"/>`;
+  }
   for (const it of S.hideEdges ? [] : items) {
     const col = findItem(it.id).layer.color;
     const set = S.sel.get(it.id);
@@ -286,12 +372,15 @@ function drawOverlay() {
     }));
   }
 
-  // バウンディングボックス（選択ツール）
-  const moving = S.drag && (S.drag.type === 'move' || S.drag.type === 'xf') && S.drag.moved;
-  if (t === 'select' && items.length && !moving && !S.hideEdges) {
-    const bb = Geo.bbox(items);
+  // バウンディングボックス（選択ツール）。立てたものを含むときは、上から見た範囲（世界の x・y）で出す（plan3d.js で回す・伸ばす）
+  const moving = S.drag && (S.drag.type === 'move' || S.drag.type === 'xf' || (S.drag.type === 'plan3d' && S.drag.kind === 'move')) && S.drag.moved;
+  const tilted = allSel.some((it) => !onTop(it));
+  S.bbox3d = false;
+  if (t === 'select' && (items.length || tilted) && !moving && !S.hideEdges) {
+    const bb = tilted ? planRange3d(expandFoldComps(allSel)) : Geo.bbox(items);
+    S.bbox3d = tilted && !!bb;
     if (bb) {
-      const col = findItem(items[0].id).layer.color;
+      const col = findItem((items[0] || allSel[0]).id).layer.color;
       S.bboxDoc = bb;
       h += `<polygon points="${docRectPts(bb)}" fill="none" stroke="${col}" stroke-width="1"/>`;
       const X0 = bb.x, X1 = bb.x + bb.w, Y0 = bb.y, Y1 = bb.y + bb.h, MX = bb.x + bb.w / 2, MY = bb.y + bb.h / 2;
@@ -303,6 +392,8 @@ function drawOverlay() {
       }
     }
   }
+  // 立てたものを動かしている間の数字
+  if (S.drag && S.drag.type === 'plan3d' && S.drag.tip && S.mouseScr) h += `<text x="${S.mouseScr.x + 14}" y="${S.mouseScr.y + 22}" font-size="12" font-weight="700" fill="#fff" stroke="#4f80ff" stroke-width="3" paint-order="stroke">${S.drag.tip}</text>`;
   // 折り線（オレンジ）：展開図ならその辺、組み立てた形なら真上から見た線
   const oh = typeof findHinge === 'function' && S.foldHinge && findHinge(S.foldHinge);
   if (oh) {
@@ -334,6 +425,10 @@ function drawOverlay() {
       const q = sp(c);
       h += `<circle cx="${q.x}" cy="${q.y}" r="5" fill="none" stroke="#00b3ff" stroke-width="1.5"/><path d="M${q.x - 9} ${q.y}h18M${q.x} ${q.y - 9}v18" stroke="#00b3ff" stroke-width="1"/>`;
     }
+  }
+  if (S.zoomBox) {   // 虫眼鏡で囲んでいる枠（画面の座標）
+    const { a, b } = S.zoomBox;
+    h += `<rect x="${Math.min(a.x, b.x)}" y="${Math.min(a.y, b.y)}" width="${Math.abs(b.x - a.x)}" height="${Math.abs(b.y - a.y)}" fill="rgba(79,128,255,0.08)" stroke="#4f80ff" stroke-dasharray="3 3"/>`;
   }
   if (S.marquee) {
     const { a, b } = S.marquee;

@@ -529,6 +529,364 @@
       const ok2 = near(F('b').x3d.h, h0 * k, 1e-3) && near(Geo.bbox([F('b')]).w, w0 * k, 1e-3) && near(c1[0], c0[0] * k, 1e-3) && near(c1[2], c0[2] * k, 1e-3) && near(c1[1], c0[1], 1e-3);
       return ok0 && ok1 && ok2;
     }],
+    ['レイヤーパネル：開くと中のオブジェクトが階層で並ぶ。クリックで選ぶ、目と鍵で隠す・ロック', () => {
+      useDoc([sq('a', 0, 0, 10, 10, { x3d: { z0: 0, h: 5 } }), { id: 'g', type: 'group', hidden: false, locked: false, children: [sq('b', 20, 0), sq('c', 40, 0)] }]);
+      S.layerOpen = new Set(['L']); LAYERS_SIG = ''; renderLayers();
+      const rows = () => [...$('layerList').querySelectorAll('li.obj')];
+      const ok1 = rows().length === 2 && rows()[0].dataset.node === 'g' && /グループ/.test(rows()[0].textContent) && /押し出し/.test(rows()[1].textContent);
+      S.layerOpen.add('g'); LAYERS_SIG = ''; renderLayers();
+      const ok2 = rows().length === 4 && rows()[1].dataset.node === 'c';
+      // 名前をクリック → 選ぶ。グループの行 → グループの中が全部選ばれる
+      rows().find((r) => r.dataset.node === 'g').querySelector('.nm').click();
+      const ok3 = S.sel.has('b') && S.sel.has('c') && !S.sel.has('a');
+      rows().find((r) => r.dataset.node === 'a').querySelector('.nm').dispatchEvent(new MouseEvent('click', { bubbles: true, shiftKey: true, detail: 1 }));
+      const ok4 = S.sel.has('a') && S.sel.has('b');
+      // 目のボタン → 隠す（選べなくなる）、鍵 → ロック
+      rows().find((r) => r.dataset.node === 'b').querySelector('.eye').click();
+      rows().find((r) => r.dataset.node === 'c').querySelector('.lock').click();
+      const ok5 = F('b').hidden && F('c').locked && !S.sel.has('b') && !S.sel.has('c');
+      S.layerOpen = new Set(); LAYERS_SIG = '';
+      return ok1 && ok2 && ok3 && ok4 && ok5;
+    }],
+    ['平面図：立てた板を上から見た形で選び、水平に動かす・縦の軸で回す・伸ばす（ゆがむときは同じ比率）・矢印キー', () => {
+      useDoc([sq('b', 50, 50, 40, 20, { x3d: { z0: 0, h: 10 } })]);
+      const box = () => { const r = worldRange([F('b')]); return [r.x1 - r.x0, r.y1 - r.y0, r.z1 - r.z0, r.x0, r.y0]; };
+      const ortho = () => { const pl = planeOf(F('b')); return near(v3len(pl.u), 1) && near(v3len(pl.v), 1) && near(v3dot(pl.u, pl.v), 0); };
+      const stand = (ang) => { const r = worldRange([F('b')]); rotateItemsAxis([F('b')], [(r.x0 + r.x1) / 2, (r.y0 + r.y1) / 2, (r.z0 + r.z1) / 2], [0, 1, 0], ang); render(); };
+      const ev = { shiftKey: false, altKey: false };
+      const drag = (kind, from, to, handle) => { S.sel.clear(); selItem(F('b'), true); render(); startPlan3d(kind, from, ev, handle); Tools.plan3d.move(ev, to); Tools.plan3d.up(); S.drag = null; };
+      stand(Math.PI / 2);   // 立てる：幅 10・奥行き 20・高さ 40
+      const b0 = box(), mid = P(b0[3] + b0[0] * 0.3, b0[4] + b0[1] * 0.6);   // 外形の中（線の上でないところ）
+      S.sel.clear(); render();
+      const hit = hitTilted(mid);
+      const ok1 = !onTop(F('b')) && hit && hit.it.id === 'b';
+      // クリックで選んで、水平に動かす
+      plan3dDown(ev, mid, toScr(mid));
+      const ok2 = S.sel.has('b') && S.drag && S.drag.type === 'plan3d';
+      Tools.plan3d.move(ev, P(mid.x + 30, mid.y + 5)); Tools.plan3d.up(); S.drag = null;
+      const b1 = box();
+      const ok3 = near(b1[3], b0[3] + 30) && near(b1[4], b0[4] + 5) && near(b1[2], b0[2]);
+      // 縦の軸で 90° 回す → 幅と奥行きが入れかわる、高さはそのまま
+      const c = P(b1[3] + b1[0] / 2, b1[4] + b1[1] / 2);
+      drag('rotate', P(c.x + 50, c.y), P(c.x, c.y + 50), 'ne');
+      const b2 = box();
+      const ok4 = near(b2[0], b1[1]) && near(b2[1], b1[0]) && near(b2[2], b1[2]) && ortho();
+      // 取っ手 e で横に 2 倍（90° ずつなので、横だけ伸びる）
+      drag('scale', P(b2[3] + b2[0], c.y), P(b2[3] + 2 * b2[0], c.y), 'e');
+      const b3 = box();
+      const ok5 = near(b3[0], b2[0] * 2) && near(b3[1], b2[1]) && near(b3[2], b2[2]) && ortho();
+      // 矢印キー
+      S.sel.clear(); selItem(F('b'), true); nudge(0, 7, false);
+      const ok6 = near(box()[4], b3[4] + 7);
+      // 30° に傾けたものを横だけ伸ばす → 同じ比率（3 軸とも）で、ゆがまない
+      useDoc([sq('b', 50, 50, 40, 20, { x3d: { z0: 0, h: 10 } })]); stand(Math.PI / 6);
+      const t0 = box(), h0 = F('b').x3d.h;
+      drag('scale', P(t0[3] + t0[0], t0[4]), P(t0[3] + t0[0] * 1.5, t0[4]), 'e');
+      const ok7 = ortho() && near(F('b').x3d.h, h0 * 1.5, 1e-6) && near(box()[2], t0[2] * 1.5, 1e-6);
+      return ok1 && ok2 && ok3 && ok4 && ok5 && ok6 && ok7;
+    }],
+    ['正面図で回す：見ている向きの軸のまわり（そのままなら奥行きの軸、上から見ていれば縦の軸）', () => {
+      useDoc([sq('b', 50, 50, 40, 20, { x3d: { z0: 0, h: 10 } })]);
+      if (!V3.ok || !(vScale('viewFront') > 0)) return true;
+      const box = () => { const r = worldRange([F('b')]); return [r.x1 - r.x0, r.y1 - r.y0, r.z1 - r.z0]; };
+      const spin = (deg) => {
+        S.sel.clear(); selItem(F('b'), true); render();
+        const d = startViewRotate('viewFront', 'ne', P(0, 0)); d.s = P(d.sc.x + 100, d.sc.y);
+        const a = (deg * Math.PI) / 180;
+        moveViewXf(d, P(d.sc.x + 100 * Math.cos(a), d.sc.y - 100 * Math.sin(a)), { shiftKey: false, altKey: false }); endViewXf(d);
+      };
+      const b0 = box();
+      spin(90);   // そのまま（前から）：奥行きの軸 → 幅と高さが入れかわる
+      const b1 = box(), u1 = planeOf(F('b')).u;
+      const ok1 = near(b1[0], b0[2]) && near(b1[2], b0[0]) && near(b1[1], b0[1]) && near(u1[2], 1);   // 反時計回り：右（x）が上（z）へ
+      V3.rot.viewFront = { yaw: 0, pitch: 90 }; render();   // 上から見る
+      spin(90);
+      const b2 = box();
+      const ok2 = near(b2[0], b1[1]) && near(b2[1], b1[0]) && near(b2[2], b1[2]);
+      V3.rot.viewFront = { yaw: 0, pitch: 0 }; render();
+      return ok1 && ok2;
+    }],
+    ['平面図：斜めに寝かせた板のアンカーを、上から見た動きのとおりに直す（立った板は直さない）', () => {
+      useDoc([sq('b', 50, 50, 40, 20)]);
+      rotateItemsAxis([F('b')], [70, 60, 0], [1, 0, 0], Math.PI / 6); render();   // 30° 寝かせる
+      const it = F('b'), ok0 = tiltNodesOK(it);
+      setTool('direct');
+      S.sel.clear(); selItem(it, true); render();
+      const n0 = it.subs[0].nodes[0], w0 = tiltProj(it, n0), s0 = toScr(w0);
+      const ev = { shiftKey: false, altKey: false, button: 0 };
+      const got = plan3dDown(ev, w0, s0);
+      const ok1 = got && S.drag && S.drag.kind === 'nodes' && S.sel.get('b').size === 1;
+      Tools.plan3d.move(ev, P(w0.x + 10, w0.y + 5)); Tools.plan3d.up(); S.drag = null;
+      const it2 = F('b'), w1 = tiltProj(it2, it2.subs[0].nodes[0]), w2 = tiltProj(it2, it2.subs[0].nodes[1]);
+      const ok2 = near(w1.x, w0.x + 10) && near(w1.y, w0.y + 5) && !onTop(it2);
+      const ok3 = near(w2.x, tiltProj(it, P(90, 50)).x);   // ほかのアンカーは動かない
+      // 立てた板（90°）は直さない
+      rotateItemsAxis([it2], [70, 60, 0], [1, 0, 0], Math.PI / 3); render();
+      const ok4 = !tiltNodesOK(F('b'));
+      setTool('select');
+      return ok0 && ok1 && ok2 && ok3 && ok4;
+    }],
+    ['平面図：選んでいない寝かせた板のアンカーも、ダイレクト選択ツールで 1 つだけつかめる・囲んで選べる', () => {
+      useDoc([sq('b', 50, 50, 40, 20)]);
+      rotateItemsAxis([F('b')], [70, 60, 0], [1, 0, 0], Math.PI / 4); render();   // 45° 寝かせる
+      setTool('direct');
+      S.sel.clear(); render();
+      const it = F('b'), w0 = tiltProj(it, it.subs[0].nodes[2]), s0 = toScr(w0);
+      const ev = { shiftKey: false, altKey: false, button: 0 };
+      const got = plan3dDown(ev, w0, s0);
+      const ok1 = got && S.drag && S.drag.kind === 'nodes' && S.sel.get('b').size === 1 && S.sel.get('b').has(key(0, 2));
+      Tools.plan3d.move(ev, P(w0.x + 8, w0.y)); Tools.plan3d.up(); S.drag = null;
+      const it2 = F('b'), w1 = tiltProj(it2, it2.subs[0].nodes[2]), w3 = tiltProj(it2, it2.subs[0].nodes[0]);
+      const ok2 = near(w1.x, w0.x + 8) && near(w1.y, w0.y) && near(w3.x, tiltProj(it, it.subs[0].nodes[0]).x);
+      // 囲んで選ぶ：上から見た位置で、アンカー 0 と 1 だけを囲む
+      S.sel.clear();
+      const a0 = tiltProj(it2, it2.subs[0].nodes[0]), a1 = tiltProj(it2, it2.subs[0].nodes[1]);
+      S.drag = { type: 'marquee', mode: 'nodes' };
+      S.marquee = { a: P(Math.min(a0.x, a1.x) - 1, Math.min(a0.y, a1.y) - 1), b: P(Math.max(a0.x, a1.x) + 1, Math.max(a0.y, a1.y) + 1) };
+      endMarquee(); S.drag = null; S.marquee = null;
+      const set = S.sel.get('b');
+      const ok3 = !!set && set.size === 2 && set.has(key(0, 0)) && set.has(key(0, 1));
+      setTool('select');
+      return ok1 && ok2 && ok3;
+    }],
+    ['上の面を独立：見た目は同じ → 上の角を寄せると先細り（体積が四角すい台の式どおり）・取り消しで戻る', () => {
+      useDoc([sq('box', 0, 0, 100, 100, { x3d: { z0: 0, h: 100 } })]);
+      const vol = (tris) => tris.reduce((a, [p, q, r]) => a + v3dot(p, v3cross(q, r)) / 6, 0);
+      const it = F('box'), v0 = vol(solidTriangles(it));
+      ensureTop(it); render(); commit();
+      const ok1 = near(vol(solidTriangles(F('box'))), v0, 1e-3) && near(v0, 1e6, 1e-3);
+      // 上の 4 つの角を 25mm ずつ内側へ（上の面 50×50）
+      S.sel.clear(); selItem(F('box'), true); S.topSel = new Map([['box', new Set([0, 1, 2, 3].map((i) => key(0, i)))]]);
+      const moves = [[25, 25], [-25, 25], [-25, -25], [25, -25]];
+      moves.forEach(([dx, dy], i) => { S.topSel = new Map([['box', new Set([key(0, i)])]]); const d = startTopDrag(); applyTopDrag(d, [dx, dy, 0]); });
+      commit();
+      const exp = (100 / 3) * (10000 + 2500 + Math.sqrt(10000 * 2500));
+      const ok2 = near(vol(solidTriangles(F('box'))), exp, 1e-2);
+      const r = worldRange([F('box')]);
+      const ok3 = near(r.x0, 0) && near(r.x1, 100) && near(r.z1, 100);
+      undo();
+      const ok4 = near(vol(solidTriangles(F('box'))), 1e6, 1e-3);
+      S.topSel.clear();
+      return ok1 && ok2 && ok3 && ok4;
+    }],
+    ['上の面：丸ごと動かす・押し出しの高さを変える・辺に点を足すと、上の面もついてくる。数が合わなくなったら知らせて戻す', () => {
+      useDoc([sq('box', 0, 0, 100, 100, { x3d: { z0: 0, h: 100 } })]);
+      const it = F('box'); ensureTop(it);
+      S.topSel = new Map([['box', new Set([key(0, 2)])]]);
+      selItem(it, true); applyTopDrag(startTopDrag(), [0, 0, 30]); commit();   // 角を 1 つ持ち上げる（斜めの屋根）
+      // 移動（mapItem）
+      mapItem(F('box'), (q) => P(q.x + 50, q.y)); commit();
+      const t1 = F('box').x3d.top[0];
+      const ok1 = near(t1[0].x, 50) && near(t1[2].x, 150) && near(t1[2].z, 130);
+      // 高さ 100 → 120：上の面全部が 20 上がる（持ち上げた角は 150）
+      S.sel.clear(); selItem(F('box'), true); setExtrude(120);
+      const t2 = F('box').x3d.top[0];
+      const ok2 = near(t2[0].z, 120) && near(t2[2].z, 150) && near(worldRange([F('box')]).z1, 150);
+      // 上の辺の真ん中に点（下の辺も同じ所で分ける）→ 持ち上げると家の屋根
+      insertNode(F('box'), 0, 0, 0.5); commit();
+      const b3 = F('box'), ok3 = b3.subs[0].nodes.length === 5 && b3.x3d.top[0].length === 5 && near(b3.x3d.top[0][1].x, 100) && near(b3.x3d.top[0][1].z, 120);
+      // 数が合わなくなった（ほかの操作で下の面だけ点が増えた）：上の面は元に戻る
+      F('box').subs[0].nodes.push({ x: 40, y: 120, hin: null, hout: null, smooth: false }); commit();
+      const ok4 = !F('box').x3d.top && near(F('box').x3d.h, 120);
+      S.topSel.clear();
+      return ok1 && ok2 && ok3 && ok4;
+    }],
+    ['上の面：寝かせた板でも、世界の向きの動きで上の面が動く。パスファインダーは断る（上の面は消えない）', () => {
+      useDoc([sq('b', 0, 0, 40, 20, { x3d: { z0: 0, h: 10 } }), sq('c', 10, 0, 40, 20)]);
+      rotateItemsAxis([F('b')], [20, 10, 0], [1, 0, 0], Math.PI / 2); render();   // 立てる
+      const it = F('b'); ensureTop(it);
+      S.sel.clear(); selItem(it, true); S.topSel = new Map([['b', new Set([key(0, 0)])]]);
+      const n0 = topWorld(it, it.x3d.top[0][0]);
+      applyTopDrag(startTopDrag(), [0, 0, 7]); commit();
+      const n1 = topWorld(F('b'), F('b').x3d.top[0][0]);
+      const ok1 = near(n1.x, n0.x) && near(n1.y, n0.y) && near(n1.z, n0.z + 7);
+      S.sel.clear(); selItem(F('b'), true); selItem(F('c'), true);
+      pathfinder('unite');
+      const ok2 = !!F('b') && !!F('b').x3d.top && !!F('c');
+      S.topSel.clear();
+      return ok1 && ok2;
+    }],
+    ['下の面のアンカー（四角）：板に沿った向きだけ動き、上の面はそのまま。図をダブルクリックで元の見え方', () => {
+      useDoc([sq('box', 0, 0, 100, 100, { x3d: { z0: 0, h: 50 } })]);
+      S.sel.clear(); selItem(F('box'), true); S.topSel = new Map([['box', new Set(['b' + key(0, 1)])]]);
+      applyTopDrag(startTopDrag(), [10, 0, 30]); commit();   // 上下の動き（30）は板から離れるので無視
+      const it = F('box'), n = it.subs[0].nodes[1], t = it.x3d.top[0][1];
+      const ok1 = near(n.x, 110) && near(n.y, 0) && near(t.x, 100) && near(t.z, 50) && near(it.x3d.z0, 0);
+      V3.kv.viewFront = 3; V3.pan.viewFront = P(40, 10); V3.rot.viewFront = { yaw: 30, pitch: 20 };
+      const ch = isViewChanged('viewFront');
+      resetView3d('viewFront');
+      const ok2 = ch && !isViewChanged('viewFront') && V3.kv.viewFront === 1;
+      S.topSel.clear();
+      return ok1 && ok2;
+    }],
+    ['正面図で立てた立体：平面図で下の面の角（四角）も上から見た動きのとおりに動く（アンカーが板から浮く）・体積が変わる', () => {
+      useDoc([sq('box', 0, 0, 100, 50, { x3d: { z0: 0, h: 20 } })]);
+      rotateItemsAxis([F('box')], [50, 25, 0], [1, 0, 0], Math.PI / 2); render();   // 立てる
+      const vol = (tris) => tris.reduce((a, [p, q, r]) => a + v3dot(p, v3cross(q, r)) / 6, 0);
+      const it = F('box'), v0 = vol(solidTriangles(it));
+      S.sel.clear(); selItem(it, true);
+      // 平面図に出るアンカー：上も下も
+      const hits = planTopHits(), ok0 = hits.some((h) => h.b) && hits.some((h) => !h.b);
+      const n = it.subs[0].nodes[1], w0 = solidPoint(it, P(n.x, n.y), it.x3d.z0);
+      S.topSel = new Map([['box', new Set(['b' + key(0, 1)])]]);
+      applyTopDrag(startTopDrag(), [10, 5, 0]); commit();
+      const it2 = F('box'), n2 = it2.subs[0].nodes[1], w1 = solidPoint(it2, P(n2.x, n2.y), it2.x3d.z0 + (n2.z || 0));
+      const ok1 = near(w1.x, w0.x + 10) && near(w1.y, w0.y + 5) && near(w1.z, w0.z) && !!it2.x3d.top;
+      const ok2 = Math.abs(vol(solidTriangles(it2)) - v0) > 1;
+      resetTop();
+      const ok3 = !F('box').x3d.top && F('box').subs[0].nodes.every((q) => !q.z);
+      S.topSel.clear();
+      return v0 > 0 && ok0 && ok1 && ok2 && ok3;
+    }],
+    ['平面図：立てた立体・上の面を動かした立体は、上から見た形を塗りの色で描く（点線はアウトラインのときだけ）', () => {
+      useDoc([sq('box', 0, 0, 100, 50, { fill: '#ff0000', x3d: { z0: 0, h: 20 } }), sq('flat', 0, 100, 40, 40, { x3d: { z0: 0, h: 10 } })]);
+      rotateItemsAxis([F('box')], [50, 25, 0], [1, 0, 0], Math.PI / 2);
+      ensureTop(F('flat')); F('flat').x3d.top[0][1] = { ...F('flat').x3d.top[0][1], x: 20 };
+      const h1 = pathEl(F('box')), h2 = pathEl(F('flat'));
+      const ok1 = /fill="#ff0000"|fill="#e[0-9a-f]0000"|fill="#[c-f][0-9a-f]0000"/.test(h1) && !/stroke-dasharray/.test(h1) && /data-id="flat"/.test(h2) && !/stroke-dasharray/.test(h2);
+      S.outline = true; const h3 = pathEl(F('box')), h4 = pathEl(F('flat')); S.outline = false;
+      return ok1 && /stroke-dasharray/.test(h3) && /stroke-dasharray/.test(h4);
+    }],
+    ['ズームツールで囲む：囲んだ所の真ん中が画面の真ん中に来て、囲んだ大きさが画面いっぱい', () => {
+      const v0 = { ...view }, r = stage.getBoundingClientRect();
+      const box = { x: 100, y: 80, w: 60, h: 40 }, c = toDoc(P(box.x + box.w / 2, box.y + box.h / 2));
+      zoomToScreenRect(box.x, box.y, box.w, box.h);
+      const q = toScr(c), cc = stageCenter(), k = view.z / v0.z;
+      const ok = near(q.x, cc.x, 0.01) && near(q.y, cc.y, 0.01) && near(k, Math.min(r.width / box.w, r.height / box.h), 1e-6);
+      Object.assign(view, v0); renderView();
+      return ok;
+    }],
+    ['オブジェクト → アンカーポイントの追加：辺の真ん中に足す（形は同じ・上の面にも）', () => {
+      useDoc([sq('a', 0, 0, 100, 50), sq('b', 0, 100, 40, 40, { x3d: { z0: 0, h: 10 } })]);
+      ensureTop(F('b')); commit();
+      S.sel.clear(); selItem(F('a'), true); selItem(F('b'), true);
+      addAnchorsToSelection();
+      const a = F('a'), b = F('b'), n = a.subs[0].nodes;
+      return n.length === 8 && near(n[1].x, 50) && near(n[1].y, 0) && near(n[3].x, 100) && near(n[3].y, 25) && b.subs[0].nodes.length === 8 && b.x3d.top[0].length === 8 && near(b.x3d.top[0][1].z, 10);
+    }],
+    ['ダイレクト選択で面をクリック：その面のアンカーだけ（側面は上下 2 つずつ、上の面は上の 4 つ）。面を動かすと、その面だけ動く', () => {
+      useDoc([sq('box', 0, 0, 100, 100, { x3d: { z0: 0, h: 50 } })]);
+      const it = F('box');
+      const side = faceAnchorKeys(it, [50, 0, 25]), top = faceAnchorKeys(it, [50, -50, 50]), bot = faceAnchorKeys(it, [50, -50, 0]);
+      const eq = (set, arr) => set.size === arr.length && arr.every((k) => set.has(k));
+      const ok1 = side && eq(side.keys, [key(0, 0), key(0, 1), 'b' + key(0, 0), 'b' + key(0, 1)]) && side.face.kind === 'side' && side.face.seg === 0;
+      const ok2 = top && eq(top.keys, [0, 1, 2, 3].map((i) => key(0, i))) && bot && eq(bot.keys, [0, 1, 2, 3].map((i) => 'b' + key(0, i)));
+      S.sel.clear(); selItem(it, true); S.topSel = new Map([['box', top.keys]]);
+      applyTopDrag(startTopDrag(), [0, 0, 10]); commit();
+      const b = F('box'), ok3 = b.x3d.top[0].every((p) => near(p.z, 60)) && b.subs[0].nodes.every((n) => !n.z);
+      S.topSel.clear();
+      return ok1 && ok2 && ok3;
+    }],
+    ['選んだ面に向ける：その面の外向きがこちら（カメラの向き）になる', () => {
+      useDoc([sq('box', 0, 0, 100, 100, { x3d: { z0: 0, h: 50 } })]);
+      const fa = faceAnchorKeys(F('box'), [50, 0, 25]);
+      const r0 = { ...V3.rot.viewSide };
+      S.lastFace = { id: 'box', face: fa.face, view: 'viewSide' };
+      const ok = lookAtFace(), d = vcAxes(V3.rot.viewSide).d;
+      const good = ok && near(d[0], 0, 1e-6) && near(d[1], 0, 1e-6) && near(d[2], -1, 1e-6);
+      V3.rot.viewSide = r0; S.lastFace = null;
+      return good;
+    }],
+    ['選んだ面を上に向ける：立体を回して、その面のアンカーがいちばん上の高さにそろう。床にめり込まない。元に戻すと元の位置・向き', () => {
+      useDoc([sq('box', 0, 0, 100, 60, { x3d: { z0: 0, h: 40 } })]);
+      const it = F('box'), fa = faceAnchorKeys(it, [50, 0, 20]);
+      S.sel.clear(); selItem(it, true);
+      S.lastFace = { id: 'box', face: fa.face, view: 'viewFront' };
+      const ok = faceUp(), b = F('box'), r = worldRange([b]);
+      const zs = [];
+      topRings(b).forEach((rg, s0) => rg.forEach((n, i) => { if (fa.keys.has(key(s0, i))) zs.push(topWorld(b, n).z); }));
+      b.subs.forEach((sb, s0) => sb.nodes.forEach((n, i) => { if (fa.keys.has('b' + key(s0, i))) zs.push(solidPoint(b, P(n.x, n.y), b.x3d.z0 + nodeZ(n)).z); }));
+      const ok1 = ok && zs.length === 4 && zs.every((z) => near(z, r.z1, 1e-6)) && near(r.z0, 0, 1e-6) && near(r.z1 - r.z0, 60, 1e-6) && b.faceUp.length === 1;
+      // 平面図で上に見えている角をクリック → 真下（床の側）の角は選ばない
+      S.topSel = new Map();
+      const hs = planTopHits(), hTop = hs.find((h) => !h.b && near(h.z, r.z1, 1e-6));
+      pickTopNodes(hs, P(hTop.x, hTop.y), false, () => true);
+      const ks = [...(S.topSel.get('box') || [])], okPick = ks.length === 1 && ks[0] === hTop.k;
+      const ok2 = faceUp();   // もう上を向いている → 元に戻す
+      const c = F('box'), r2 = worldRange([c]);
+      const ok3 = ok2 && !c.faceUp && near(r2.x0, 0, 1e-6) && near(r2.x1, 100, 1e-6) && near(r2.y0, 0, 1e-6) && near(r2.y1, 60, 1e-6) && near(r2.z0, 0, 1e-6) && near(r2.z1, 40, 1e-6) && onTop(c);
+      S.lastFace = null;
+      S.topSel = new Map();
+      return ok1 && okPick && ok3;
+    }],
+    ['面ごとの塗り：ダイレクト選択で選んだ面だけ色が変わる（全体の塗り・ほかの面・STL の形はそのまま）。辺を分けても色が両方に', () => {
+      useDoc([sq('box', 0, 0, 100, 60, { fill: '#ffffff', x3d: { z0: 0, h: 40 } })]);
+      const it = F('box'), stl0 = JSON.stringify(solidTriangles(it));
+      const fa = faceAnchorKeys(it, [50, 0, 20]), top = faceAnchorKeys(it, [50, -30, 40]);
+      const tool0 = S.tool; S.tool = 'direct';
+      S.sel.clear(); selItem(it, true); S.topSel = new Map([['box', new Set(fa.keys)]]);
+      const fs = selectedFaces();
+      setColor('fill', '#ff0000');
+      S.topSel = new Map([['box', new Set(top.keys)]]);
+      setColor('fill', '#00ff00');
+      const b = F('box'), ct = coloredTris(b);
+      const nRed = ct.cols.filter((c) => c === '#ff0000').length, nGreen = ct.cols.filter((c) => c === '#00ff00').length, nBase = ct.cols.filter((c) => !c).length;
+      const ok1 = fs.length === 1 && fs[0].f.kind === 'side' && b.fill === '#ffffff' && b.subs[0].nodes[fa.face.seg].fc === '#ff0000' && b.topFill === '#00ff00' && nRed >= 2 && nGreen >= 2 && nBase >= 2;
+      const ok2 = JSON.stringify(solidTriangles(b)) === stl0;
+      const svg = planSolidSvg(b), ok3 = svg.includes(shadeCol('#00ff00', 1));
+      S.topSel = new Map(); S.tool = tool0;
+      insertNode(b, 0, fa.face.seg, 0.5);
+      const ns = b.subs[0].nodes, ok4 = ns[fa.face.seg].fc === '#ff0000' && ns[fa.face.seg + 1].fc === '#ff0000' && ns.filter((n) => n.fc).length === 2;
+      setColor('fill', '#0000ff');   // 選択ツールで全体の塗りを変えても、面ごとの色は残る
+      const ok5 = b.fill === '#0000ff' && b.topFill === '#00ff00' && ns[fa.face.seg].fc === '#ff0000';
+      return ok1 && ok2 && ok3 && ok4 && ok5;
+    }],
+    ['辺ごとの線の色：両端のアンカーを選んだ辺だけ色が変わる（全体の線はそのまま）。面を選ぶとその面のふちの 4 本。正面図・側面図・平面図に出る。クリックで手前の辺を拾う', () => {
+      useDoc([sq('box', 0, 0, 100, 60, { fill: '#ffffff', stroke: '#000000', x3d: { z0: 0, h: 40 } })]);
+      const it = F('box'), tool0 = S.tool; S.tool = 'direct';
+      S.sel.clear(); selItem(it, true);
+      const fa = faceAnchorKeys(it, [50, 0, 20]);
+      S.topSel = new Map([['box', new Set(fa.keys)]]);
+      const n4 = selectedEdges().length;
+      S.topSel = new Map([['box', new Set([key(0, 0), key(0, 1)])]]);   // 上の辺 0（y=0 の側、上）
+      const es = selectedEdges();
+      setColor('stroke', '#ff0000');
+      const b = F('box'), ok1 = n4 === 4 && es.length === 1 && es[0].e.kind === 't' && b.subs[0].nodes[0].ect === '#ff0000' && b.stroke === '#000000';
+      const m = solidMesh(b), ok2 = !!m.ecols && m.ecols.filter((c) => c === '#ff0000').length === 1 && m.ecols.filter((c) => !c).length >= 8;
+      const ok3 = planSolidSvg(b).includes('#ff0000');
+      // 上から見て（平面図と同じ向き）上の辺 0 の近くをクリック → 真下の下の辺ではなく、上の辺
+      const pe = pickEdge(b, (w) => P(w.x, w.y), (w) => w.z, P(50, 1), 3);
+      const ok4 = pe && pe.kind === 't' && pe.i === 0;
+      insertNode(b, 0, 0, 0.5);
+      const ok5 = b.subs[0].nodes[0].ect === '#ff0000' && b.subs[0].nodes[1].ect === '#ff0000';
+      S.topSel = new Map(); S.tool = tool0;
+      return ok1 && ok2 && ok3 && ok4 && ok5;
+    }],
+    ['変形パネルの Z：底の高さが出て、数字を入れるとその高さへ上下に動く（立てたものも）。高さは上から下まで', () => {
+      useDoc([sq('a', 0, 0, 100, 60, { x3d: { z0: 0, h: 40 } }), sq('b', 200, 0, 50, 50, { x3d: { z0: 0, h: 10 } })]);
+      rotateItemsAxis([F('b')], [225, 25, 0], [1, 0, 0], Math.PI / 2); render();
+      S.sel.clear(); selItem(F('a'), true); updateUI();
+      const ok1 = +$('inZ').value === 0 && +$('inD').value === 40;
+      $('inZ').value = '15'; $('inZ').dispatchEvent(new Event('change'));
+      const r = worldRange([F('a')]), ok2 = near(r.z0, 15) && near(r.z1, 55) && near(r.x0, 0);
+      S.sel.clear(); selItem(F('b'), true); updateUI();
+      const z0 = +$('inZ').value;
+      $('inZ').value = String(z0 + 7); $('inZ').dispatchEvent(new Event('change'));
+      const r2b = worldRange([F('b')]), ok3 = near(r2b.z0, z0 + 7, 0.01);
+      return ok1 && ok2 && ok3;
+    }],
+    ['レイヤーパネル：レイヤーははじめから開いていて、中のオブジェクトが並ぶ', () => {
+      useDoc([sq('a', 0, 0, 10, 10), sq('b', 20, 0, 10, 10)]);
+      S.layerOpen = new Set(); S.layerSeen = new Set(); LAYERS_SIG = ''; renderLayers();
+      const n = $('layerList').querySelectorAll('li.obj').length;
+      S.layerOpen = new Set(); LAYERS_SIG = ''; renderLayers();
+      return n === 2;
+    }],
+    ['パネルを別の窓に出す：中の欄がそのまま動き（選んだものの値が出る・入れると効く）、戻すと元の場所', () => {
+      useDoc([sq('a', 0, 0, 100, 60, { x3d: { z0: 0, h: 40 } })]);
+      S.sel.clear(); selItem(F('a'), true);
+      const sec = document.getElementById('inX').closest('section'), next = sec.nextElementSibling;
+      const fr = document.createElement('iframe'); fr.style.cssText = 'position:fixed;left:-9999px;width:300px;height:300px'; document.body.appendChild(fr);
+      detachPanel(sec, fr.contentWindow);
+      const out = !document.getElementById('inX') && $('inX') && $('inX').ownerDocument === fr.contentDocument;
+      updateUI();
+      const ok1 = out && +$('inW').value === 100 && +$('inZ').value === 0;
+      $('inZ').value = '12'; $('inZ').dispatchEvent(new Event('change'));
+      const ok2 = near(worldRange([F('a')]).z0, 12);
+      attachPanel(sec); fr.remove();
+      const ok3 = !!document.getElementById('inX') && sec.nextElementSibling === next && PANEL_WINS.size === 0;
+      return ok1 && ok2 && ok3;
+    }],
   ];
 
   function run() {

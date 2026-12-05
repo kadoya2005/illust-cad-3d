@@ -33,7 +33,7 @@ document.addEventListener('keydown', (e) => {
   const k = e.key, c = e.code, ctrl = e.ctrlKey || e.metaKey, sh = e.shiftKey, alt = e.altKey;
   if (k === 'Alt') { e.preventDefault(); refreshMods(e); return; }
   if (k === 'Control' || k === 'Shift' || k === 'Meta') { refreshMods(e); return; }
-  if (c === 'Space' || k === ' ') { e.preventDefault(); if (!S.spaceDown && (!S.drag || /^pen/.test(S.drag.type))) { S.spaceDown = true; refreshMods(e); } return; }   // ペンのドラッグ中の Space はアンカーの移動
+  if (c === 'Space' || k === ' ') { e.preventDefault(); if (!S.spaceDown && (!S.drag || /^pen/.test(S.drag.type))) { S.spaceDown = true; S.spaceT0 = Date.now(); S.spaceUsed = false; refreshMods(e); } return; }   // ペンのドラッグ中の Space はアンカーの移動
   // 日本語入力がオンでも効くように物理キー（code）を優先し、なければ key から読む
   let kc = c.startsWith('Key') ? c.slice(3) : c.startsWith('Digit') ? c.slice(5) : /^Numpad\d$/.test(c) ? c.slice(6) : null;
   if (!kc && /^[a-z0-9]$/i.test(k)) kc = k.toUpperCase();
@@ -116,7 +116,16 @@ document.addEventListener('keydown', (e) => {
   if (k === '\\' || k === '¥' || c === 'IntlYen' || c === 'IntlRo' || (c === 'Backslash' && k === 'Process')) { setTool('line'); return; }
   if (k === '/' || c === 'NumpadDivide') { setColor(S.activeColor, null); return; }
 });
+// スペースを押してすぐ離す（マウスを使わずに）を 2 回 → 選んだ面に向ける
+document.addEventListener('pointerdown', () => { if (S.spaceDown) S.spaceUsed = true; }, true);
 document.addEventListener('keyup', (e) => {
+  if ((e.code === 'Space' || e.key === ' ') && S.spaceDown && !isTyping()) {
+    const now = Date.now();
+    if (!S.spaceUsed && now - (S.spaceT0 || 0) < 300) {
+      if (now - (S.spaceTap || 0) < 450) { S.spaceTap = 0; if (typeof faceUp === 'function') faceUp(); }
+      else S.spaceTap = now;
+    } else S.spaceTap = 0;
+  }
   if (e.code === 'Space' || e.key === ' ') S.spaceDown = false;
   if (e.key === 'Alt') e.preventDefault();
   refreshMods(e);

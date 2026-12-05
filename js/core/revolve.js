@@ -117,6 +117,7 @@ function buildRevolve(it, ax) {
 function setRevolve(ang) {
   const ls = selectedProfileLeaves();
   if (!ls.length) { toast('断面のパスを選んでください（線でも、閉じたパスでも）'); return; }
+  if (refuseTop(ls, '回転体')) return;
   const a = isFinite(ang) && ang > 0 ? Math.min(360, ang) : null;
   for (const it of ls) {
     it.rev = it.rev ? { ...it.rev, ang: a || it.rev.ang || REV_DEFAULT_ANG } : { mode: 'left', ang: a || REV_DEFAULT_ANG };

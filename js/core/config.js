@@ -33,7 +33,7 @@ const TOOLS_META = {
   scale: { name: '拡大・縮小ツール', key: 'S', hint: 'クリックで基準点、ドラッグで拡大縮小／Shift で縦横比を保つ／離すときに Alt でコピー／Alt+クリックで基準点を決めて数値入力' },
   eyedropper: { name: 'スポイトツール', key: 'I', hint: 'クリックしたオブジェクトの塗りと線を、選択中のものに写す／正面図・側面図でクリックすると厚み（押し出しの高さ・板の厚み）も写す' },
   hand: { name: '手のひらツール', key: 'H', hint: 'ドラッグで表示位置を動かす（Space を押している間も使えます）' },
-  zoom: { name: 'ズームツール', key: 'Z', hint: 'クリックで拡大／Alt+クリックで縮小' },
+  zoom: { name: 'ズームツール', key: 'Z', hint: 'クリックで拡大／Alt+クリックで縮小／ドラッグで囲んだ所を画面いっぱいに' },
   rotView: { name: '回転ビューツール', key: 'Shift+H', hint: '平面図：ドラッグで画面を回す（Shift で 15° ずつ）。正面図・側面図：ドラッグで立体を回して見る（Shift で 15° ずつ、ダブルクリックで戻す）／Ctrl+Shift+1 で全部元に戻す／Shift+Space を押している間も使えます' },
 };
 const ZOOM_UNIT = PT_PER_MM;   // 表示 100% のときの view.z（1mm ＝ 2.83px。Illustrator と同じ見た目の大きさ）

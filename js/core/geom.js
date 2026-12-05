@@ -60,9 +60,13 @@ function mapNode(n, f) {
 function mapItem(it, f) {
   it.subs.forEach((sb) => sb.nodes.forEach((n) => mapNode(n, f)));
   if (it.rev && it.rev.mode === 'abs') it.rev = { ...it.rev, a: f(it.rev.a), b: f(it.rev.b) };   // 回転体の軸も一緒に
+  if (typeof mapTop === 'function') mapTop(it, f);   // 上の面を独立させた立体の、上の面も一緒に
 }
 // 回転体の軸を、パスと一緒に平行移動
-function moveRev(it, dx, dy) { if (it.rev && it.rev.mode === 'abs') it.rev = { ...it.rev, a: P(it.rev.a.x + dx, it.rev.a.y + dy), b: P(it.rev.b.x + dx, it.rev.b.y + dy) }; }
+function moveRev(it, dx, dy) {
+  if (it.rev && it.rev.mode === 'abs') it.rev = { ...it.rev, a: P(it.rev.a.x + dx, it.rev.a.y + dy), b: P(it.rev.b.x + dx, it.rev.b.y + dy) };
+  if ((dx || dy) && typeof mapTop === 'function') mapTop(it, (p) => P(p.x + dx, p.y + dy));   // 上の面も一緒に（丸ごと動かすとき）
+}
 
 function reverseSub(sb) {
   sb.nodes.reverse();

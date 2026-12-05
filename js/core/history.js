@@ -14,6 +14,7 @@ function resetHistory() { H.stack = [JSON.stringify(doc)]; H.idx = 0; }
 function commit() {
   doc.layers.forEach((L) => pruneGroups(L.items));
   if (typeof imgFixShape === 'function') walkNodes((n) => { if (n.img) imgFixShape(n); });   // 写真は平行四辺形のまま
+  if (typeof loftFix === 'function') loftFix();   // 上の面が下の面と合わなくなったら、知らせて元に戻す
   const s = JSON.stringify(doc);
   if (H.stack[H.idx] !== s) {
     H.stack.length = H.idx + 1;

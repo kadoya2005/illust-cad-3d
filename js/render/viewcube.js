@@ -67,7 +67,7 @@ function drawViewCube(id) {
     }
   }
   // 元の向きに戻す（家のボタン）。元の向きのときは薄く
-  const home = isRotated(id);
+  const home = isViewChanged(id);
   h += `<g data-home="1" transform="translate(${VC.box - 18} ${VC.box - 4})" opacity="${home ? 1 : 0.35}"><rect x="-2" y="-2" width="18" height="18" rx="3" fill="${hv === 'home' ? COL_ROT : '#2b2b2b'}" stroke="#888"/><path d="M3 8L7 4L11 8M4 7.5V12H10V7.5" fill="none" stroke="#eee" stroke-width="1.3" stroke-linejoin="round" pointer-events="none"/></g>`;
   svg.innerHTML = h;
 }
@@ -101,7 +101,7 @@ function vcCreate(id, box) {
     const d = VC.drag;
     VC.drag = null;
     if (!d || d.moved) return;
-    if (d.hit === 'home') { const v = VIEWS.find((w) => w.id === id); V3.rot[id] = { yaw: v.yaw, pitch: 0 }; }
+    if (d.hit === 'home') { resetView3d(id); updateCursor(); return; }   // 向きも大きさも元に
     else if (d.hit) V3.rot[id] = vcRotOf(d.hit.split(',').map(Number), V3.rot[id]);
     else return;
     renderViews(); updateCursor();

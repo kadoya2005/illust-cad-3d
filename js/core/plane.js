@@ -111,6 +111,8 @@ function worldRange(items) {
     else { r.x0 = Math.min(r.x0, w.x); r.x1 = Math.max(r.x1, w.x); r.y0 = Math.min(r.y0, w.y); r.y1 = Math.max(r.y1, w.y); r.z0 = Math.min(r.z0, w.z); r.z1 = Math.max(r.z1, w.z); }
   };
   for (const it of items) {
+    // 上の面を独立させた立体：できた形の三角形の範囲
+    if (typeof hasTop === 'function' && hasTop(it) && extrudeOf(it)) { for (const t of loftTriangles(it)) for (const p of t) add({ x: p[0], y: -p[1], z: p[2] }); continue; }
     // 回転体：できた形の三角形の範囲
     if (typeof isRevolve === 'function' && isRevolve(it)) { for (const t of revolveTriangles(it)) for (const p of t) add({ x: p[0], y: -p[1], z: p[2] }); continue; }
     if (flatOnFloor(it)) {

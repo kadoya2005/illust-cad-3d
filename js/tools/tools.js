@@ -286,10 +286,16 @@ const Tools = {
     move(e, p, sp) { const d = S.drag; view.x = d.vx + sp.x - d.s.x; view.y = d.vy + sp.y - d.s.y; renderView(); },
     up() {},
   },
+  // ズーム：クリックで拡大（Alt で縮小）。ドラッグで囲んだ所が画面いっぱいになる（イラレと同じ）
   zoom: {
-    down(e, p, sp) { S.drag = { type: 'zoom', s: sp }; },
-    move() {},
-    up(e, p, sp) { zoomStep(e.altKey ? -1 : 1, sp); },
+    down(e, p, sp) { S.drag = { type: 'zoom', s: sp }; S.zoomBox = null; },
+    move(e, p, sp) { const s0 = S.drag.s; S.zoomBox = Math.abs(sp.x - s0.x) > 4 && Math.abs(sp.y - s0.y) > 4 ? { a: s0, b: sp } : null; drawOverlay(); },
+    up(e, p, sp) {
+      const zb = S.zoomBox; S.zoomBox = null;
+      if (zb) zoomToScreenRect(Math.min(zb.a.x, zb.b.x), Math.min(zb.a.y, zb.b.y), Math.abs(zb.b.x - zb.a.x), Math.abs(zb.b.y - zb.a.y));
+      else zoomStep(e.altKey ? -1 : 1, sp);
+      drawOverlay();
+    },
   },
 };
 
@@ -303,7 +309,7 @@ function eyedropFrom(src, withThick) {
   if (ex && targets.length) {
     const plates = targets.filter(isPlateFace);
     if (plates.length) setPlateThickness(ex.h, plates, true);   // 折りたたみの面は板の厚みに（折れるまま）
-    for (const it of targets) if (!isPlateFace(it) && it.subs.some((sb) => sb.nodes.length >= 2)) it.x3d = { z0: it.x3d ? it.x3d.z0 : 0, h: ex.h };
+    for (const it of targets) if (!isPlateFace(it) && it.subs.some((sb) => sb.nodes.length >= 2)) { if (it.x3d) setX3d(it, it.x3d.z0, ex.h); else it.x3d = { z0: 0, h: ex.h }; }
     S.lastExH = ex.h;
   }
   if (withThick && targets.length) toast(ex ? `色と厚み ${r2(ex.h)} mm を写しました` : '色を写しました（クリックしたものには厚みがありません）');

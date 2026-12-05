@@ -1,7 +1,18 @@
 'use strict';
 // イラレCAD：画面の要素・ドキュメント・アプリの状態
 
-const $ = (id) => document.getElementById(id);
+// パネルを別の窓に出したとき（panelwin.js）は、その窓の中も探す
+const PANEL_WINS = new Set();
+const $ = (id) => {
+  const e = document.getElementById(id);
+  if (e || !PANEL_WINS.size) return e;
+  for (const w of PANEL_WINS) { try { const x = w.document.getElementById(id); if (x) return x; } catch (_) {} }
+  return null;
+};
+// 要素の入力欄に、いまフォーカスがあるか（別の窓の中でも）
+const hasFocus = (el) => !!el && el.ownerDocument.activeElement === el;
+// アプリの窓と、パネルの別窓の全部から探す
+const qsaAll = (sel) => { const out = [...document.querySelectorAll(sel)]; for (const w of PANEL_WINS) { try { out.push(...w.document.querySelectorAll(sel)); } catch (_) {} } return out; };
 const stage = $('stage'), world = $('world'), board = $('board'), boardEdge = $('boardEdge');
 const gridG = $('grid'), art = $('art'), overlay = $('overlay');
 const key = (s, i) => s + ',' + i;

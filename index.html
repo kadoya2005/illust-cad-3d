@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>イラレCAD</title>
-<link rel="stylesheet" href="style.css?v=85">
+<link rel="stylesheet" href="style.css?v=114">
 </head>
 <body>
 <header id="topbar">
@@ -104,7 +104,21 @@
       <label>Y</label><input type="number" id="inY" step="any">
       <label>W</label><input type="number" id="inW" step="any">
       <label>H</label><input type="number" id="inH" step="any">
+      <label title="選んだものの底の高さ（床から・mm）。数字を入れると、その高さへ上下に動く">Z</label><input type="number" id="inZ" step="any" title="選んだものの底の高さ（床から・mm）。数字を入れると、その高さへ上下に動く">
+      <label title="選んだものの上から下までの高さ（mm）">高さ</label><input type="number" id="inD" step="any" disabled title="選んだものの上から下までの高さ（mm）。変えるのは「3D 押し出し」の高さで">
     </div>
+  </section>
+  <section id="layerSec">
+    <h2>レイヤー
+      <span class="hbtns">
+        <button id="layerAdd" title="新規レイヤー">＋</button>
+        <button id="layerUp" title="上へ">▲</button>
+        <button id="layerDown" title="下へ">▼</button>
+        <button id="layerDel" title="レイヤーを削除">削除</button>
+      </span>
+    </h2>
+    <ul id="layerList"></ul>
+    <p class="note">名前はダブルクリックで変更</p>
   </section>
   <section>
     <h2>3D 押し出し <span class="note">mm</span></h2>
@@ -122,6 +136,10 @@
     </div>
     <div class="row ex3dBtns">
       <button id="btnRevolve" title="選んだパスを断面にして、左端の縦の線を軸にぐるっと回す（Illustrator の 3D 回転体と同じ）">回転体</button>
+    </div>
+    <div class="row ex3dBtns">
+      <button id="btnEditTop" title="押し出した立体の上の面のアンカーを、平面図のダイレクト選択ツールで直す（押すたびに切り替え）。正面図・側面図では、ダイレクト選択ツールでいつでも上の面のアンカー（丸）を動かせる">上の面を直す</button>
+      <button id="btnResetTop" title="上の面を動かした立体を、元の形（下の面をそのまま持ち上げた形）に戻す">上の面を戻す</button>
     </div>
   </section>
   <section>
@@ -211,18 +229,6 @@
       <label>高さ</label><input type="number" id="inBH" step="any" min="1">
     </div>
   </section>
-  <section class="grow">
-    <h2>レイヤー
-      <span class="hbtns">
-        <button id="layerAdd" title="新規レイヤー">＋</button>
-        <button id="layerUp" title="上へ">▲</button>
-        <button id="layerDown" title="下へ">▼</button>
-        <button id="layerDel" title="レイヤーを削除">削除</button>
-      </span>
-    </h2>
-    <ul id="layerList"></ul>
-    <p class="note">名前はダブルクリックで変更</p>
-  </section>
 </aside>
 
 <footer id="status">
@@ -297,51 +303,54 @@
   ui     … マウス・キーボード・パネル・ダイアログ
   io     … ファイルとクリップボード
 -->
-<script src="js/vendor/paper-core.min.js?v=85"></script>
-<script src="js/vendor/clipper.js?v=85"></script>
-<script src="js/vendor/three.min.js?v=85"></script>
-<script src="js/core/geom.js?v=85"></script>
-<script src="js/core/curvelen.js?v=85"></script>
-<script src="js/core/config.js?v=85"></script>
-<script src="js/core/plane.js?v=85"></script>
-<script src="js/core/state.js?v=85"></script>
-<script src="js/core/document.js?v=85"></script>
-<script src="js/core/selection.js?v=85"></script>
-<script src="js/core/history.js?v=85"></script>
-<script src="js/core/prefs.js?v=85"></script>
-<script src="js/core/snap.js?v=85"></script>
-<script src="js/core/pathfinder.js?v=85"></script>
-<script src="js/core/offset.js?v=85"></script>
-<script src="js/core/solids.js?v=85"></script>
-<script src="js/core/fold.js?v=85"></script>
-<script src="js/core/drawing.js?v=85"></script>
-<script src="js/core/images.js?v=85"></script>
-<script src="js/io/svgio.js?v=85"></script>
-<script src="js/render/view.js?v=85"></script>
-<script src="js/render/hittest.js?v=85"></script>
-<script src="js/render/views3d.js?v=85"></script>
-<script src="js/render/viewcube.js?v=85"></script>
-<script src="js/core/edit.js?v=85"></script>
-<script src="js/tools/drag.js?v=85"></script>
-<script src="js/tools/transform.js?v=85"></script>
-<script src="js/tools/shapes.js?v=85"></script>
-<script src="js/tools/tools.js?v=85"></script>
-<script src="js/tools/dim.js?v=85"></script>
-<script src="js/core/revolve.js?v=85"></script>
-<script src="js/core/thicken.js?v=85"></script>
-<script src="js/ui/dialogs.js?v=85"></script>
-<script src="js/ui/mouse.js?v=85"></script>
-<script src="js/ui/keyboard.js?v=85"></script>
-<script src="js/io/clipboard.js?v=85"></script>
-<script src="js/io/files.js?v=85"></script>
-<script src="js/io/stl.js?v=85"></script>
-<script src="js/io/aiio.js?v=85"></script>
-<script src="js/io/aichat.js?v=85"></script>
-<script src="js/io/place.js?v=85"></script>
-<script src="js/ui/panels.js?v=85"></script>
-<script src="js/ui/help.js?v=85"></script>
-<script src="js/ui/split.js?v=85"></script>
-<script src="js/app.js?v=85"></script>
-<script src="js/dev/tests.js?v=85"></script>
+<script src="js/vendor/paper-core.min.js?v=114"></script>
+<script src="js/vendor/clipper.js?v=114"></script>
+<script src="js/vendor/three.min.js?v=114"></script>
+<script src="js/core/geom.js?v=114"></script>
+<script src="js/core/curvelen.js?v=114"></script>
+<script src="js/core/config.js?v=114"></script>
+<script src="js/core/plane.js?v=114"></script>
+<script src="js/core/state.js?v=114"></script>
+<script src="js/core/document.js?v=114"></script>
+<script src="js/core/selection.js?v=114"></script>
+<script src="js/core/history.js?v=114"></script>
+<script src="js/core/prefs.js?v=114"></script>
+<script src="js/core/snap.js?v=114"></script>
+<script src="js/core/pathfinder.js?v=114"></script>
+<script src="js/core/offset.js?v=114"></script>
+<script src="js/core/solids.js?v=114"></script>
+<script src="js/core/loft.js?v=114"></script>
+<script src="js/core/fold.js?v=114"></script>
+<script src="js/core/drawing.js?v=114"></script>
+<script src="js/core/images.js?v=114"></script>
+<script src="js/io/svgio.js?v=114"></script>
+<script src="js/render/view.js?v=114"></script>
+<script src="js/render/hittest.js?v=114"></script>
+<script src="js/render/views3d.js?v=114"></script>
+<script src="js/render/viewcube.js?v=114"></script>
+<script src="js/core/edit.js?v=114"></script>
+<script src="js/tools/drag.js?v=114"></script>
+<script src="js/tools/transform.js?v=114"></script>
+<script src="js/tools/shapes.js?v=114"></script>
+<script src="js/tools/tools.js?v=114"></script>
+<script src="js/tools/plan3d.js?v=114"></script>
+<script src="js/tools/dim.js?v=114"></script>
+<script src="js/core/revolve.js?v=114"></script>
+<script src="js/core/thicken.js?v=114"></script>
+<script src="js/ui/dialogs.js?v=114"></script>
+<script src="js/ui/mouse.js?v=114"></script>
+<script src="js/ui/keyboard.js?v=114"></script>
+<script src="js/io/clipboard.js?v=114"></script>
+<script src="js/io/files.js?v=114"></script>
+<script src="js/io/stl.js?v=114"></script>
+<script src="js/io/aiio.js?v=114"></script>
+<script src="js/io/aichat.js?v=114"></script>
+<script src="js/io/place.js?v=114"></script>
+<script src="js/ui/panels.js?v=114"></script>
+<script src="js/ui/help.js?v=114"></script>
+<script src="js/ui/panelwin.js?v=114"></script>
+<script src="js/ui/split.js?v=114"></script>
+<script src="js/app.js?v=114"></script>
+<script src="js/dev/tests.js?v=114"></script>
 </body>
 </html>
