@@ -25,6 +25,31 @@ function hitItem(p) {
   }
   return null;
 }
+// ロックしたもの（ロックしたグループ・レイヤーの中も）の当たり判定。選べないが、変形・情報パネルに大きさを出すため
+//   戻り値：ロックの単位（ロックしたグループならそのグループ、レイヤーのロックならいちばん上のグループ）
+function hitLocked(p) {
+  for (let li = doc.layers.length - 1; li >= 0; li--) {
+    const L = doc.layers[li];
+    if (!L.visible || L.drawing) continue;
+    const walk = (arr, lockNode) => {
+      for (let i = arr.length - 1; i >= 0; i--) {
+        const n = arr[i];
+        if (n.hidden) continue;
+        const ln = lockNode || (n.locked ? n : null);
+        if (isGroup(n)) { const r = walk(n.children, ln); if (r) return r; continue; }
+        if (n.img || !inInputPlane(n)) continue;
+        const lk = ln || (L.locked ? topOf(n) : null);
+        if (!lk) continue;
+        const nr = Geo.nearest(n, p), half = n.stroke && !S.outline ? n.sw / 2 : 0;
+        if ((nr && nr.d <= tol() + half) || (n.fill && !S.outline && pointInFill(n, p))) return lk;
+      }
+      return null;
+    };
+    const r = walk(L.items, null);
+    if (r) return r;
+  }
+  return null;
+}
 // 方向線の先（ハンドル）。いちばん近いものを、少し広めの範囲（8px）で拾う
 function hitHandle(sp) {
   let best = null, bd = 8;

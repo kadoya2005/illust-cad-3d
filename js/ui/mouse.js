@@ -60,6 +60,7 @@ stage.addEventListener('pointermove', (e) => {
   S.input = null;
   const sp = evScr(e), p = toDoc(sp);
   S.mouse = p; S.mouseScr = sp;
+  if (typeof infoMouse === 'function') infoMouse('plan', { x: p.x, y: p.y, z: 0 });
   S.keys.ctrl = e.ctrlKey || e.metaKey; S.keys.alt = e.altKey; S.keys.shift = e.shiftKey;
   if (S.drag) { Tools[S.activeTool].move(e, p, sp); drawOverlay(); }
   else {

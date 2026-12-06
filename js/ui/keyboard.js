@@ -92,7 +92,7 @@ document.addEventListener('keydown', (e) => {
     if (k === 'Escape' && S.calib) { e.preventDefault(); cancelImgCalib(); }
     else if (S.drawing) { e.preventDefault(); endDrawing(); }
     else if (k === 'Escape' && S.dimDraft) { S.dimDraft = null; drawOverlay(); }
-    else if (k === 'Escape') { closeMenus(); if (S.foldHinge) { S.foldHinge = null; render(); updateUI(); } }   // オレンジの折り線を外す
+    else if (k === 'Escape') { closeMenus(); if (S.foldHinge || S.foldAxis) { S.foldHinge = null; S.foldAxis = null; render(); updateUI(); } }   // オレンジの折り線を外す
     else if (SEL_TOOLS.has(S.tool) && S.sel.size) { e.preventDefault(); openXfDialog('move'); }   // イラレと同じく Enter で「移動」
     return;
   }

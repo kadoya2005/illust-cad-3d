@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>イラレCAD</title>
-<link rel="stylesheet" href="style.css?v=118">
+<link rel="stylesheet" href="style.css?v=130">
 </head>
 <body>
 <header id="topbar">
@@ -84,8 +84,8 @@
 </main>
 
 <aside id="views" title="正面図・側面図（平面図で押し出したパスが、ここに立体で出ます）">
-  <div id="viewFront" class="view3d"><canvas></canvas><div class="vlabel">正面図</div><svg class="vover" xmlns="http://www.w3.org/2000/svg"></svg><div class="vhint"></div><div class="vtip" hidden></div></div>
-  <div id="viewSide" class="view3d"><canvas></canvas><div class="vlabel">側面図</div><svg class="vover" xmlns="http://www.w3.org/2000/svg"></svg><div class="vhint"></div><div class="vtip" hidden></div></div>
+  <div id="viewFront" class="view3d"><canvas></canvas><div class="vtools"><button data-tool="fold" title="折りたたみツール：まず軸を決める（折り線か、好きな辺をクリックしてオレンジに）→ 面をドラッグして、その軸のまわりに折る・回す。1 枚の面でもできる。選んだり動かしたりはしない"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M2 16h9v-6H2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M11 16l6-4V4l-6 6z" fill="currentColor" fill-opacity=".35" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M11 10v6" stroke="#f0a030" stroke-width="1.8"/></svg></button></div><div class="vlabel">正面図</div><svg class="vover" xmlns="http://www.w3.org/2000/svg"></svg><div class="vhint"></div><div class="vtip" hidden></div></div>
+  <div id="viewSide" class="view3d"><canvas></canvas><div class="vtools"><button data-tool="fold" title="折りたたみツール：まず軸を決める（折り線か、好きな辺をクリックしてオレンジに）→ 面をドラッグして、その軸のまわりに折る・回す。1 枚の面でもできる。選んだり動かしたりはしない"><svg viewBox="0 0 20 20" width="18" height="18"><path d="M2 16h9v-6H2z" fill="none" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M11 16l6-4V4l-6 6z" fill="currentColor" fill-opacity=".35" stroke="currentColor" stroke-width="1.3" stroke-linejoin="round"/><path d="M11 10v6" stroke="#f0a030" stroke-width="1.8"/></svg></button></div><div class="vlabel">側面図</div><svg class="vover" xmlns="http://www.w3.org/2000/svg"></svg><div class="vhint"></div><div class="vtip" hidden></div></div>
   <div id="splitV" class="split v" title="ドラッグで平面図と正面図・側面図の幅を変える（ダブルクリックで元に戻す）"></div>
   <div id="splitH" class="split h" title="ドラッグで正面図と側面図の高さを変える（ダブルクリックで元に戻す）"></div>
 </aside>
@@ -98,7 +98,7 @@
     <div class="row"><label>線幅</label><input type="number" id="inSw" min="0" step="0.05"><span class="unit" id="swUnit">mm</span></div>
   </section>
   <section>
-    <h2>変形 <span class="note">左上基準・mm</span></h2>
+    <h2>変形 <span class="note">左上基準・mm</span> <span class="note lockNote" id="xfLock" hidden title="ロックしているものの大きさ（見るだけ。変えるときはロックを外す）">🔒 見るだけ</span></h2>
     <div class="grid2">
       <label>X</label><input type="number" id="inX" step="any">
       <label>Y</label><input type="number" id="inY" step="any">
@@ -107,6 +107,10 @@
       <label title="選んだものの底の高さ（床から・mm）。数字を入れると、その高さへ上下に動く">Z</label><input type="number" id="inZ" step="any" title="選んだものの底の高さ（床から・mm）。数字を入れると、その高さへ上下に動く">
       <label title="選んだものの上から下までの高さ（mm）">高さ</label><input type="number" id="inD" step="any" min="0" title="選んだものの上から下までの高さ（mm）。数字を入れると、底の高さはそのままで縦に伸び縮み（10+15 のような式も）">
     </div>
+  </section>
+  <section id="infoSec">
+    <h2>情報 <span class="note">mm</span></h2>
+    <div id="infoBody" class="infoGrid"></div>
   </section>
   <section id="layerSec">
     <h2>レイヤー
@@ -303,54 +307,56 @@
   ui     … マウス・キーボード・パネル・ダイアログ
   io     … ファイルとクリップボード
 -->
-<script src="js/vendor/paper-core.min.js?v=118"></script>
-<script src="js/vendor/clipper.js?v=118"></script>
-<script src="js/vendor/three.min.js?v=118"></script>
-<script src="js/core/geom.js?v=118"></script>
-<script src="js/core/curvelen.js?v=118"></script>
-<script src="js/core/config.js?v=118"></script>
-<script src="js/core/plane.js?v=118"></script>
-<script src="js/core/state.js?v=118"></script>
-<script src="js/core/document.js?v=118"></script>
-<script src="js/core/selection.js?v=118"></script>
-<script src="js/core/history.js?v=118"></script>
-<script src="js/core/prefs.js?v=118"></script>
-<script src="js/core/snap.js?v=118"></script>
-<script src="js/core/pathfinder.js?v=118"></script>
-<script src="js/core/offset.js?v=118"></script>
-<script src="js/core/solids.js?v=118"></script>
-<script src="js/core/loft.js?v=118"></script>
-<script src="js/core/fold.js?v=118"></script>
-<script src="js/core/drawing.js?v=118"></script>
-<script src="js/core/images.js?v=118"></script>
-<script src="js/io/svgio.js?v=118"></script>
-<script src="js/render/view.js?v=118"></script>
-<script src="js/render/hittest.js?v=118"></script>
-<script src="js/render/views3d.js?v=118"></script>
-<script src="js/render/viewcube.js?v=118"></script>
-<script src="js/core/edit.js?v=118"></script>
-<script src="js/tools/drag.js?v=118"></script>
-<script src="js/tools/transform.js?v=118"></script>
-<script src="js/tools/shapes.js?v=118"></script>
-<script src="js/tools/tools.js?v=118"></script>
-<script src="js/tools/plan3d.js?v=118"></script>
-<script src="js/tools/dim.js?v=118"></script>
-<script src="js/core/revolve.js?v=118"></script>
-<script src="js/core/thicken.js?v=118"></script>
-<script src="js/ui/dialogs.js?v=118"></script>
-<script src="js/ui/mouse.js?v=118"></script>
-<script src="js/ui/keyboard.js?v=118"></script>
-<script src="js/io/clipboard.js?v=118"></script>
-<script src="js/io/files.js?v=118"></script>
-<script src="js/io/stl.js?v=118"></script>
-<script src="js/io/aiio.js?v=118"></script>
-<script src="js/io/aichat.js?v=118"></script>
-<script src="js/io/place.js?v=118"></script>
-<script src="js/ui/panels.js?v=118"></script>
-<script src="js/ui/help.js?v=118"></script>
-<script src="js/ui/panelwin.js?v=118"></script>
-<script src="js/ui/split.js?v=118"></script>
-<script src="js/app.js?v=118"></script>
-<script src="js/dev/tests.js?v=118"></script>
+<script src="js/vendor/paper-core.min.js?v=130"></script>
+<script src="js/vendor/clipper.js?v=130"></script>
+<script src="js/vendor/three.min.js?v=130"></script>
+<script src="js/core/geom.js?v=130"></script>
+<script src="js/core/curvelen.js?v=130"></script>
+<script src="js/core/config.js?v=130"></script>
+<script src="js/core/plane.js?v=130"></script>
+<script src="js/core/state.js?v=130"></script>
+<script src="js/core/document.js?v=130"></script>
+<script src="js/core/selection.js?v=130"></script>
+<script src="js/core/history.js?v=130"></script>
+<script src="js/core/prefs.js?v=130"></script>
+<script src="js/core/snap.js?v=130"></script>
+<script src="js/core/pathfinder.js?v=130"></script>
+<script src="js/core/offset.js?v=130"></script>
+<script src="js/core/solids.js?v=130"></script>
+<script src="js/core/loft.js?v=130"></script>
+<script src="js/core/fold.js?v=130"></script>
+<script src="js/core/drawing.js?v=130"></script>
+<script src="js/core/images.js?v=130"></script>
+<script src="js/io/svgio.js?v=130"></script>
+<script src="js/render/view.js?v=130"></script>
+<script src="js/render/hittest.js?v=130"></script>
+<script src="js/render/views3d.js?v=130"></script>
+<script src="js/render/viewcube.js?v=130"></script>
+<script src="js/core/edit.js?v=130"></script>
+<script src="js/tools/drag.js?v=130"></script>
+<script src="js/tools/transform.js?v=130"></script>
+<script src="js/tools/shapes.js?v=130"></script>
+<script src="js/tools/tools.js?v=130"></script>
+<script src="js/tools/plan3d.js?v=130"></script>
+<script src="js/tools/dim.js?v=130"></script>
+<script src="js/core/revolve.js?v=130"></script>
+<script src="js/core/thicken.js?v=130"></script>
+<script src="js/ui/dialogs.js?v=130"></script>
+<script src="js/ui/mouse.js?v=130"></script>
+<script src="js/ui/keyboard.js?v=130"></script>
+<script src="js/io/clipboard.js?v=130"></script>
+<script src="js/io/files.js?v=130"></script>
+<script src="js/io/stl.js?v=130"></script>
+<script src="js/io/aiio.js?v=130"></script>
+<script src="js/io/aichat.js?v=130"></script>
+<script src="js/io/place.js?v=130"></script>
+<script src="js/ui/panels.js?v=130"></script>
+<script src="js/ui/info.js?v=130"></script>
+<script src="js/ui/help.js?v=130"></script>
+<script src="js/ui/panelwin.js?v=130"></script>
+<script src="js/ui/paneltabs.js?v=130"></script>
+<script src="js/ui/split.js?v=130"></script>
+<script src="js/app.js?v=130"></script>
+<script src="js/dev/tests.js?v=130"></script>
 </body>
 </html>

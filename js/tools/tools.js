@@ -11,6 +11,7 @@ const Tools = {
         if (rc && !hitItem(p)) { startBBoxRotate(rc, p); return; }
       }
       const hit = hitItem(p);
+      S.peek = null;
       if (hit) {
         const target = topOf(hit.it);
         const ls = leaves([target]);
@@ -25,6 +26,8 @@ const Tools = {
       const gi = hitGuide(sp);
       if (gi >= 0) { S.sel.clear(); S.selGuide = gi; S.drag = { type: 'guideMove', i: gi, moved: false }; return; }
       if (!e.shiftKey) S.sel.clear();
+      // ロックしたものをクリック：選ばないが、変形・情報パネルに大きさを出す（見るだけ）
+      if (!e.shiftKey) { const lk = hitLocked(p); S.peek = lk ? lk.id : null; }
       startMarquee(p, 'items');
     },
     move(e, p, sp) {
@@ -271,6 +274,12 @@ const Tools = {
   },
 
   // 回転ビュー（Shift+Space を押している間）：画面の真ん中を中心に回す。Shift で 15° ずつ
+  // 折りたたみツール：正面図・側面図で使う（views3d.js の foldToolDown）。平面図では知らせるだけ
+  fold: {
+    down() { toast('折りたたみツールは正面図・側面図で使います（折り線をクリック → 面をドラッグ）'); },
+    move() {},
+    up() {},
+  },
   rotView: {
     down(e, p, sp) { const c = stageCenter(); S.drag = { type: 'rotView', c, a0: Math.atan2(sp.y - c.y, sp.x - c.x), r0: view.r }; updateCursor(); },
     move(e, p, sp) {

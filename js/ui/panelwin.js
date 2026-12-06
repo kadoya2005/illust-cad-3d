@@ -20,6 +20,7 @@ function forwardPanelKey(e) {
 //   win：出す先の窓（自動テストで iframe を渡す。ふつうは無しで新しく開く）
 function detachPanel(sec, win) {
   if (sec._win && !sec._win.closed) { sec._win.focus(); return; }
+  if (typeof undockPanel === 'function') undockPanel(sec);   // タブにまとめていたら、外してから出す
   const r = sec.getBoundingClientRect();
   const W = Math.max(260, Math.round(r.width) + 24), H = Math.min(screen.availHeight - 80, Math.max(160, Math.round(sec.scrollHeight) + 60));
   const L = Math.round(window.screenX + window.outerWidth - W - 30), T = Math.round(window.screenY + 80 + PANEL_WINS.size * 30);

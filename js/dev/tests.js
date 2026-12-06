@@ -919,6 +919,104 @@
       const ok3 = !near(Geo.bbox([F('b')]).x, 50, 0.01);
       return ok1 && ok2 && ok3;
     }],
+    ['ロックしたものをクリック：選ばないが、変形・情報パネルに大きさが出る（見るだけ）。ほかを選ぶと消える', () => {
+      useDoc([sq('a', 0, 0, 100, 60, { locked: true, x3d: { z0: 0, h: 30 } }), sq('b', 200, 0, 20, 20)]);
+      S.sel.clear(); S.peek = null;
+      const lk = hitLocked(P(50, 30));
+      S.peek = lk && lk.id; updateUI();
+      const ok1 = lk && lk.id === 'a' && !S.sel.size && +$('inW').value === 100 && $('inW').readOnly && !$('xfLock').hidden && +$('inD').value === 30;
+      const ok2 = /ロック中/.test($('infoBody').textContent) && /100/.test($('infoBody').textContent);
+      selItem(F('b'), true); updateUI();
+      const ok3 = +$('inW').value === 20 && !$('inW').readOnly && $('xfLock').hidden;
+      S.peek = null;
+      return ok1 && ok2 && ok3 && !hitLocked(P(210, 10));
+    }],
+    ['パネルのタブ：情報を変形に入れる → タブ 2 つ・情報だけ見える・切り替え・外すと元どおり', () => {
+      const saved = localStorage.getItem(TABS_KEY);
+      resetTabs();
+      const xf = secByKey('変形'), inf = secByKey('情報');
+      dockPanel(inf, xf);
+      const g = groupOf(xf);
+      const tabs = g ? [...g.querySelectorAll('.tabBar .tab')].map((b) => b.textContent) : [];
+      const ok1 = g && groupOf(inf) === g && tabs.join(',') === '変形,情報' && xf.classList.contains('tabOff') && !inf.classList.contains('tabOff');
+      g.querySelector('.tabBar .tab').click();
+      const ok2 = !xf.classList.contains('tabOff') && inf.classList.contains('tabOff');
+      const st = JSON.parse(localStorage.getItem(TABS_KEY));
+      const ok3 = st.length === 1 && st[0].keys.join(',') === '変形,情報' && st[0].active === '変形';
+      undockPanel(inf);
+      const ok4 = !groupOf(xf) && !groupOf(inf) && !document.querySelector('#panels .tabGrp') && !xf.classList.contains('tabOff');
+      resetTabs(); if (saved == null) localStorage.removeItem(TABS_KEY); else { localStorage.setItem(TABS_KEY, saved); loadTabs(); }
+      return ok1 && ok2 && ok3 && ok4;
+    }],
+    ['回転のダイアログで正面図・側面図の面に平行に回す：その図で見て反時計回り（右のものが上へ）', () => {
+      const ok = [];
+      for (const view of ['viewFront', 'viewSide']) {
+        useDoc([sq('a', 0, 0, 10, 10, { x3d: { z0: 0, h: 10 } }), sq('b', 30, 30, 10, 10, { x3d: { z0: 0, h: 10 } })]);
+        S.sel.clear(); selItem(F('a'), true); selItem(F('b'), true);
+        const rot0 = V3.rot[view]; V3.rot[view] = { yaw: view === 'viewSide' ? 90 : 0, pitch: 0 }; renderViews();
+        const scr = (id) => { const r = worldRange([F(id)]); return localToViewW(view, { x: (r.x0 + r.x1) / 2, y: (r.y0 + r.y1) / 2, z: (r.z0 + r.z1) / 2 }); };
+        const pa = scr('a'), pb = scr('b');
+        const right = pb.x > pa.x ? 'b' : 'a';   // その図で右に見えるほう
+        rotate3dXf(view, Math.PI / 2, false, null);
+        renderViews();
+        const qa = scr('a'), qb = scr('b');
+        // 反時計回りに 90°：右にあったものが上（画面の y が小さい）へ
+        ok.push(right === 'b' ? qb.y < qa.y - 1 : qa.y < qb.y - 1);
+        ok.push(near(worldRange([F('a'), F('b')]).z1 - worldRange([F('a'), F('b')]).z0, 40) && near(worldRange([F('a'), F('b')]).z0, 0));   // 底は床のまま
+        V3.rot[view] = rot0;
+      }
+      return ok.every(Boolean);
+    }],
+    ['折りたたみツール：折り線をクリックでオレンジ（選択はそのまま）→ 面を押すと、その面の側を折るドラッグになる', () => {
+      useDoc(cube());
+      const rot0 = V3.rot.viewFront; V3.rot.viewFront = { yaw: 20, pitch: 50 }; renderViews();   // 見下ろして、床の展開図が見えるように
+      const scr = (w) => localToViewW('viewFront', w);
+      const h = FOLD_HINGES.find((x) => [x.A.id, x.B.id].sort().join() === 'bottom,front');
+      const [a, b] = hingeWorld(h).map(scr);
+      const d0 = foldToolDown('viewFront', P((a.x + b.x) / 2, (a.y + b.y) / 2));
+      const ok1 = !d0 && S.foldHinge === hingeKey(h.A, h.B) && S.sel.size === 0;
+      // front の面の真ん中（90..120, 150..180）を押す
+      const c = scr(toWorld(planeOf(F('front')), P(105, 170)));
+      const d = foldToolDown('viewFront', c);
+      const ok2 = d && d.type === 'fold' && d.d.moving.id === 'front' && d.d.g.id === 'front' && S.sel.size === 0;
+      if (d) restoreFolds(d.undo);
+      // もう一度、折り線をクリック → オレンジが外れる
+      foldToolDown('viewFront', P((a.x + b.x) / 2, (a.y + b.y) / 2));
+      const ok3 = S.foldHinge === null;
+      V3.rot.viewFront = rot0; V3.hold = null; renderViews();
+      return ok1 && ok2 && ok3;
+    }],
+    ['折りたたみツール：1 枚の面のふちを軸にして、その面を 90° 起こす（辺は床のまま）・立体も辺のまわりに回せる', () => {
+      useDoc([sq('p', 0, 0, 40, 30), sq('bx', 100, 0, 40, 20, { x3d: { z0: 0, h: 10 } })]);
+      const rot0 = V3.rot.viewFront; V3.rot.viewFront = { yaw: 20, pitch: 50 }; renderViews();
+      const scr = (w) => localToViewW('viewFront', { x: w[0], y: w[1], z: w[2] });
+      // 手前のふち（y=30）をクリック → 軸
+      const a = scr([0, 30, 0]), b = scr([40, 30, 0]);
+      foldToolDown('viewFront', P((a.x + b.x) / 2, (a.y + b.y) / 2));
+      const ok1 = S.foldAxis && S.foldAxis.id === 'p' && !S.foldHinge && S.sel.size === 0;
+      // 面の奥のほう（y=5）を押す → 回すドラッグ。90° 回すと、奥のふちが真上（z=30）へ
+      const d = foldToolDown('viewFront', scr([20, 12, 0]));
+      const ok2 = d && d.type === 'axisRot';
+      if (d) { restore3d(d.snap); rotateAboutAxis(d.items, d.c, d.k, Math.PI / 2 * (v3dot(d.k, [1, 0, 0]) > 0 ? -1 : 1)); }   // +x 軸のまわりの +90° は奥が下がるので、逆に
+      let r = worldRange([F('p')]);
+      const ok3 = near(r.z0, 0) && near(r.z1, 30) && near(r.y0, 30) && near(r.y1, 30) && near(r.x1 - r.x0, 40);
+      // 立体：底の右の縦の辺（x=140, y=0）を軸に 90° → 平面図で見て回る（高さは同じ）
+      S.foldAxis = { id: 'bx', a: [140, 0, 0], b: [140, 0, 10] };
+      rotateAboutAxis(axisRotItems(), [140, 0, 0], [0, 0, 1], Math.PI / 2);
+      r = worldRange([F('bx')]);
+      const ok4 = near(r.z1 - r.z0, 10) && near(r.x1 - r.x0, 20) && near(r.y1 - r.y0, 40);
+      S.foldAxis = null; V3.rot.viewFront = rot0; V3.hold = null; renderViews();
+      return ok1 && ok2 && ok3 && ok4;
+    }],
+    ['情報パネル：平面図のマウスの位置・移動の距離と角度', () => {
+      useDoc([sq('a', 0, 0, 30, 30)]);
+      S.sel.clear(); selItem(F('a'), true);
+      infoMouse('plan', { x: 12.5, y: 40, z: 0 }); renderInfo();
+      const t1 = $('infoBody').textContent;
+      S.drag = { type: 'move', moved: true, dx: 30, dy: -40 }; renderInfo();
+      const t2 = $('infoBody').textContent; S.drag = null; renderInfo();
+      return /12\.5/.test(t1) && /40/.test(t1) && /距離50/.test(t2.replace(/\s/g, '')) && /53\.13/.test(t2);
+    }],
     ['変形パネルの高さ：底 5・高さ 40 の箱に「80」→ 底はそのままで高さ 80（幅・奥行きはそのまま）', () => {
       useDoc([sq('a', 0, 0, 100, 60, { x3d: { z0: 5, h: 40 } })]);
       S.sel.clear(); selItem(F('a'), true); updateUI();

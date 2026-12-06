@@ -275,3 +275,34 @@ body.panelWin { display: block; height: auto; min-height: 100%; overflow: auto; 
 body.panelWin #panels { border-left: none; overflow: visible; }
 body.panelWin #panels section { border-bottom: none; }
 body.panelWin #layerList { max-height: none; }
+
+/* 情報パネル */
+.infoGrid { display: grid; grid-template-columns: 44px 1fr 18px; gap: 2px 6px; font-variant-numeric: tabular-nums; }
+.infoGrid .ik { color: var(--muted); }
+.infoGrid .iv { text-align: right; }
+.infoGrid .iv.dim { color: var(--muted); text-align: left; }
+.infoGrid .iu { color: var(--muted); font-size: 11px; }
+.infoGrid .isep { grid-column: 1 / -1; border-top: 1px solid #444; margin: 2px 0; }
+/* ロックしたものを見ているとき（変形パネル） */
+.lockNote { color: #f0b040; }
+input[data-calc]:read-only { color: #9aa; background: #2c2c2c; }
+
+/* パネルのタブ（ドッキング） */
+#panels h2.dragHead { cursor: grab; user-select: none; }
+.tabGhost { position: fixed; z-index: 9999; pointer-events: none; background: #2f4f8f; color: #fff; padding: 2px 8px; border-radius: 3px; font-size: 12px; opacity: .9; }
+#panels .tabGrp { border-bottom: 1px solid var(--line); }
+#panels .tabGrp > section { border-bottom: none; }
+#panels .tabGrp > section.tabOff { display: none; }
+#panels .tabGrp > section > h2 .ttl, #panels .tabGrp > section > h2 > .popBtn { display: none; }
+#panels .tabGrp > section > h2.bare { display: none; }
+#panels .tabBar { display: flex; align-items: stretch; gap: 1px; background: #262626; padding: 4px 4px 0; flex-wrap: wrap; }
+#panels .tabBar .tab { background: #333; border: 1px solid #444; border-bottom: none; border-radius: 3px 3px 0 0; padding: 2px 8px; font-size: 12px; color: var(--muted); cursor: pointer; }
+#panels .tabBar .tab.on { background: var(--panel, #3a3a3a); color: var(--text); }
+#panels .tabBar .popBtn { margin-left: auto; width: 20px; padding: 0; background: none; border: 1px solid transparent; color: var(--muted); cursor: pointer; }
+#panels .dropHere, #panels.dropHere { outline: 2px solid var(--accent); outline-offset: -2px; }
+
+/* 正面図・側面図の中のツール（左下） */
+.view3d .vtools { position: absolute; left: 6px; bottom: 6px; display: flex; flex-direction: column; gap: 3px; z-index: 2; }
+.view3d .vtools button { width: 28px; height: 28px; padding: 0; display: flex; align-items: center; justify-content: center; background: rgba(40,40,40,.85); border: 1px solid #555; border-radius: 4px; color: #ddd; cursor: pointer; }
+.view3d .vtools button:hover { border-color: #888; color: #fff; }
+.view3d .vtools button.on { background: #2f4f8f; border-color: var(--accent); color: #fff; }

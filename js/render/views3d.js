@@ -532,6 +532,11 @@ function foldHandlesSvg(oh, sc, hover, active) {
 function viewFoldSvg(id) {
   let h = '';
   const sc = (w) => localToViewW(id, w);
+  if (S.foldAxis && findItem(S.foldAxis.id)) {   // 回す軸にした辺（オレンジ・両端に丸）
+    const [a, b] = [S.foldAxis.a, S.foldAxis.b].map((w) => sc({ x: w[0], y: w[1], z: w[2] }));
+    h += `<line x1="${a.x}" y1="${a.y}" x2="${b.x}" y2="${b.y}" stroke="#ff8c1a" stroke-width="3" stroke-linecap="round"/>`
+      + `<circle cx="${a.x}" cy="${a.y}" r="3.5" fill="#ff8c1a"/><circle cx="${b.x}" cy="${b.y}" r="3.5" fill="#ff8c1a"/>`;
+  }
   const oh = S.foldHinge && findHinge(S.foldHinge);
   if (oh) {
     const [a, b] = hingeWorld(oh).map(sc);
@@ -896,7 +901,7 @@ function snapH(d, edges, du, e) {
 // 吸着の目印：吸着した高さ・横の位置に、図いっぱいの線（床は太め）
 const snapTipText = (d) => (d.snapZ === 0 ? '　（床に吸着）' : d.snapZ != null || d.snapH != null ? '　（吸着）' : '');
 function snapGuideSvg(id) {
-  const d = S.drag;
+  const d = V3.vxf;
   if (!d || d.type !== 'vxf' || d.view !== id || !d.moved) return '';
   const r = V3.views[id].box.getBoundingClientRect(), ax = hAxis(id);
   let h = '';
@@ -1004,6 +1009,7 @@ function moveViewXf3d(d, q, e) {
   render(); updateUI();
 }
 function moveViewXf(d, q, e) {
+  V3.vxf = d;   // いま動かしているもの（吸着の線・情報パネル）
   let dx = q.x - d.s.x, dy = q.y - d.s.y;
   if (!d.moved && Math.hypot(dx, dy) < 3) return;
   d.moved = true;
@@ -1126,7 +1132,7 @@ function startViewDup(d) {
   if (nd) Object.assign(d, nd, { moved: true, dup: true });
 }
 function endViewXf(d) {
-  V3.hold = null;
+  V3.hold = null; V3.vxf = null;
   if (!d.moved) { renderViews(); return; }
   // Ctrl+D（変形の繰り返し）で、同じだけ 3D で動かせるように覚えておく（Alt でコピーしたなら、コピーも）
   if ((d.kind === 'move' || d.kind === 'move3d') && d.w) S.lastTransform = { kind: 'move3d', prm: { w: [...d.w] }, copy: !!d.dup, origin: null };
@@ -1145,6 +1151,7 @@ for (const v of VIEWS) {
   const local = (e) => { const r = el.getBoundingClientRect(); return P(e.clientX - r.left, e.clientY - r.top); };
   let drag = null;
   el.addEventListener('pointerdown', (e) => {
+    if (e.target.closest('.vtools')) return;   // 図の中のツールのボタン
     if (document.activeElement && document.activeElement !== document.body) document.activeElement.blur();
     closeMenus();
     const q = local(e);
@@ -1200,6 +1207,8 @@ for (const v of VIEWS) {
       if (f) eyedropFrom(f.item, true);
       return;
     }
+    // 折りたたみツール：折り線をクリックでオレンジ、オレンジがあれば面（どこでも）をドラッグで折る。選んだり動かしたりはしない
+    if (effectiveTool(e) === 'fold') { const fd = foldToolDown(v.id, q); if (fd) { grab(); drag = fd; } return; }
     if (S.drawing) endDrawing();
     // 取っ手：伸び縮み
     const hd = !e.shiftKey && hitViewHandle(v.id, q);
@@ -1275,6 +1284,7 @@ for (const v of VIEWS) {
   el.addEventListener('pointermove', (e) => {
     const q = local(e);
     S.mouseView = v.id;   // Ctrl＋＋・Ctrl＋－ は、マウスがある図を拡大・縮小する
+    if (typeof infoMouse === 'function') { if (editable(v.id)) { const pl = planeForView(v.id, 0); infoMouse(v.id, toWorld(pl, viewToLocal(v.id, q, pl))); } else infoMouse(v.id, null); }
     // キーを離したのが伝わらなかったとき（Ctrl+G のあとなど）も、マウスを動かせば正しい状態に戻す
     if (!drag && ((e.ctrlKey || e.metaKey) !== !!S.keys.ctrl || e.altKey !== !!S.keys.alt || e.shiftKey !== !!S.keys.shift)) refreshMods(e);
     if (!drag) { hoverView(v.id, q); return; }
@@ -1290,6 +1300,7 @@ for (const v of VIEWS) {
       if (drag) { moveViewXf(drag, q, e); showTip(v.id, q, drag.moved ? drag.tip : ''); }
       return;
     }
+    if (drag.type === 'axisRot') { axisRotMove(drag, q, e); showTip(v.id, q, drag.moved ? drag.tip : ''); return; }
     if (drag.type === 'fold') {
       if (!drag.moved && Math.hypot(q.x - drag.s.x, q.y - drag.s.y) < 3) return;
       drag.moved = true;
@@ -1319,12 +1330,13 @@ for (const v of VIEWS) {
     if (cancel) {
       // 途中で中断された（ほかの窓に切り替わった、など）：元に戻して終わる
       if (drag.type === 'fold' && drag.undo) restoreFolds(drag.undo);
+      if (drag.type === 'axisRot') { restore3d(drag.snap); restoreFolds(drag.undo); applyFolds(); }
       if (drag.type === 'vxf' && drag.moved) { if (drag.kind === 'move3d' || drag.kind === 'rotate' || drag.kind === 'scale3d') moveViewXf3dReset(drag); else { restoreFrom(drag.subs); for (const it of drag.sr.items) { const o = drag.x3d.get(it.id); if (o) it.x3d = { ...o }; else delete it.x3d; } restorePlateT(drag); } }
       if (drag.type === 'pen') endViewPen(e, local(e));
       if (drag.type === 'thick') thickEnd(drag, true);
       if (drag.type === 'top') endViewTop(drag, true);
       if (drag.type === 'zoombox') drawZoomBox3d(v.id, null);
-      V3.hold = null; V3.grabLine = null; V3.handleActive = null; showTip(v.id, null, '');
+      V3.hold = null; V3.grabLine = null; V3.handleActive = null; V3.vxf = null; showTip(v.id, null, '');
       drag = null; render(); updateUI(); updateCursor();
       return;
     }
@@ -1340,6 +1352,12 @@ for (const v of VIEWS) {
       render(); updateUI();
     }
     if (drag.type === 'fold') { V3.hold = null; V3.grabLine = null; V3.handleActive = null; showTip(v.id, null, ''); render(); commit(); }
+    if (drag.type === 'axisRot') {
+      V3.hold = null; showTip(v.id, null, '');
+      if (drag.moved) { render(); commit(); }
+      else if (drag.pendingEdge) { S.foldAxis = drag.pendingEdge; render(); updateUI(); }   // クリックだけ：その辺を軸に
+      else render();
+    }
     if (drag.type === 'vxf') { endViewXf(drag); showTip(v.id, null, ''); }
     drag = null; updateCursor();
   };
@@ -1368,6 +1386,132 @@ for (const v of VIEWS) {
 }
 // カーソル：Space で手のひら、Shift＋Space で回す、取っ手の上で伸び縮みの矢印、ふだんは黒い矢印
 const HANDLE_CURSORS = { n: 'ns-resize', s: 'ns-resize', e: 'ew-resize', w: 'ew-resize', nw: 'nwse-resize', se: 'nwse-resize', ne: 'nesw-resize', sw: 'nesw-resize' };
+// 折りたたみツールで押したとき。折るドラッグを始めるなら、その drag を返す
+function foldToolDown(id, q) {
+  const toScr3 = (w) => localToViewW(id, w);
+  const oh = S.foldHinge && findHinge(S.foldHinge);
+  const begin = (face, grab2, extra) => {
+    const undo = snapshotFolds();
+    const d = startHingeDrag(oh, face);
+    if (!d) { toast('面のつながりが輪になっているので、ここでは折れません'); return null; }
+    applyFolds();
+    if (V3.fit) V3.hold = V3.fit;
+    renderViews();
+    return { type: 'fold', d, grab2, s: q, moved: false, undo, ...extra };
+  };
+  // オレンジの折り線があるとき：つまみ・緑の線
+  if (oh) {
+    const fh = hitFoldHandle(oh, toScr3, q);
+    if (fh) { V3.handleActive = fh.face.id; return begin(fh.face, fh.p2); }
+    const gl = hitGrabLine(oh, toScr3, q);
+    if (gl) { V3.grabLine = { face: gl.face.id, seg: gl.seg, active: true }; return begin(gl.face, gl.mid, { gl }); }
+  }
+  // 折り線をクリック：オレンジにする（もう一度で外す）
+  const hh = hitHinge(toScr3, q, 7);
+  if (hh) {
+    const k = hingeKey(hh.A, hh.B);
+    S.foldHinge = S.foldHinge === k ? null : k;
+    S.foldHingeAuto = false; V3.grabLine = null; S.foldAxis = null;
+    render(); updateUI();
+    return null;
+  }
+  // ほかの辺（1 枚の面のふち・立体の辺）をクリック：その辺を回す軸にする（オレンジ。もう一度で外す）
+  const ed = hitAxisEdge(id, q, 6);
+  if (ed) {
+    const same = S.foldAxis && S.foldAxis.id === ed.id && v3len(v3sub(S.foldAxis.a, ed.a)) < 1e-6 && v3len(v3sub(S.foldAxis.b, ed.b)) < 1e-6;
+    // 軸があって、回すものの別の辺の上で押した：ドラッグなら回す、動かさずに離したらその辺を新しい軸に
+    if (S.foldAxis && !same && axisRotItems().some((it) => it.id === ed.id)) { const d = startAxisRot(id, q); if (d) { d.pendingEdge = ed; return d; } }
+    S.foldAxis = same ? null : ed;
+    S.foldHinge = null; S.foldHingeAuto = false; V3.grabLine = null;
+    render(); updateUI();
+    return null;
+  }
+  // オレンジの折り線があって、そのつながりの面をつかんだ：つかんだ側を折る（つかんだ点がマウスについてくる）
+  if (oh) {
+    const id2 = hitView(id, q.x, q.y), f = id2 && findItem(id2), face = f && f.item;
+    const side = face ? foldSide(oh, face) : null;
+    if (side && (side.has(oh.A.id) || side.has(oh.B.id))) return begin(face, viewToLocal(id, q, planeOf(face)));
+  }
+  // 軸（オレンジの辺）があるとき：その辺のもの（つながった面は全部）を、軸のまわりに回す
+  if (S.foldAxis) { const d = startAxisRot(id, q); if (d) return d; }
+  toast(S.foldAxis ? '回すもの（オレンジの辺のもの）をドラッグしてください。ほかの辺をクリックすると軸が替わる' : oh ? '折る側の面をドラッグしてください（オレンジの折り線のつながりの面）。ほかの折り線をクリックすると、そちらに替わる' : '折り線（面と面の境目）をクリックしてオレンジにしてから、折る側の面をドラッグします');
+  return null;
+}
+// ---- 好きな辺を軸に回す（折りたたみツール） ----
+// 辺の候補：パスのアンカーとアンカーを結ぶ直線（曲線の辺は両端を結ぶ線）。押し出した立体は底と上の辺も
+function axisEdgesOf(it) {
+  if (it.img || (typeof isRevolve === 'function' && isRevolve(it)) || (typeof hasTop === 'function' && hasTop(it))) return [];
+  const pl = planeOf(it), n = planeNormal(pl), x = extrudeOf(it), out = [];
+  const lifts = x ? [x.z0, x.z0 + x.h] : [0];
+  for (const sb of it.subs) {
+    const ns = sb.nodes, L = ns.length;
+    for (let i = 0; i < (sb.closed ? L : L - 1); i++) {
+      const A = toWorld(pl, ns[i]), B = toWorld(pl, ns[(i + 1) % L]);
+      for (const z of lifts) out.push({ a: [A.x + n[0] * z, A.y + n[1] * z, A.z + n[2] * z], b: [B.x + n[0] * z, B.y + n[1] * z, B.z + n[2] * z] });
+    }
+    if (x) for (let i = 0; i < L; i++) { const A = toWorld(pl, ns[i]); out.push({ a: [A.x + n[0] * x.z0, A.y + n[1] * x.z0, A.z + n[2] * x.z0], b: [A.x + n[0] * (x.z0 + x.h), A.y + n[1] * (x.z0 + x.h), A.z + n[2] * (x.z0 + x.h)] }); }   // 縦の辺
+  }
+  return out.filter((e) => v3len(v3sub(e.b, e.a)) > 1e-6);
+}
+function hitAxisEdge(id, q, tolPx) {
+  const sc = (w) => localToViewW(id, { x: w[0], y: w[1], z: w[2] });
+  let best = null, bd = tolPx;
+  for (const it of modelLeaves()) {
+    const f = findItem(it.id);
+    if (!f || !isEditable(f)) continue;
+    for (const e of axisEdgesOf(it)) { const d = segDist(q, sc(e.a), sc(e.b)); if (d < bd) { bd = d; best = { id: it.id, a: e.a, b: e.b }; } }
+  }
+  return best;
+}
+// 軸のまわりに回すもの：その辺のもの（グループならグループごと）と、折り線でつながった面全部
+function axisRotItems() {
+  const f = S.foldAxis && findItem(S.foldAxis.id);
+  return f ? expandFoldComps(leaves([topOf(f.item)])) : [];
+}
+// 回す：折りたたみの面（つながった面・1 枚の面とも）は土台の置き方（fold.base）を、ほかは置き方（plane）を回す
+function rotateAboutAxis(items, c, k, ang) {
+  const done = new Set();
+  const rf = (b) => ({ o: tidy(v3add(c, v3rotAxis(v3sub(b.o, c), k, ang)).map((x) => Math.round(x * 1e9) / 1e9)), u: tidy(v3rotAxis(b.u, k, ang)), v: tidy(v3rotAxis(b.v, k, ang)) });
+  for (const t of foldTrees()) {
+    if (!t.comp.some((f) => items.includes(f))) continue;
+    const r = t.root, b = (r.fold && r.fold.base) || PLANE_TOP;
+    r.fold = { ...(r.fold || {}), base: rf(b) };
+    t.comp.forEach((f) => done.add(f));
+  }
+  const rest = items.filter((it) => !done.has(it));
+  if (rest.length) rotateItemsAxis(rest, c, k, ang);
+  applyFolds();
+}
+function startAxisRot(id, q) {
+  const items = axisRotItems();
+  if (!items.length) { S.foldAxis = null; return null; }
+  if (items.some((it) => typeof isRevolve === 'function' && isRevolve(it))) { toast('回転体は、まだ辺を軸に回せません'); return null; }
+  // つかんだ点：マウスの下の、オレンジの辺のものの板の上の点（板が真横を向いていれば、軸の真ん中から少し離れた点）
+  const f = findItem(S.foldAxis.id), pl = planeOf(f.item), a = S.foldAxis.a, b = S.foldAxis.b;
+  let w = toWorld(pl, viewToLocal(id, q, pl)), wp = [w.x, w.y, w.z];
+  const k = v3mul(v3sub(b, a), 1 / v3len(v3sub(b, a)));
+  const rel = v3sub(wp, a), radial = v3sub(rel, v3mul(k, v3dot(rel, k)));
+  if (v3len(radial) < 1e-3) return null;
+  if (V3.fit) V3.hold = V3.fit;
+  return { type: 'axisRot', view: id, s: q, moved: false, items, c: a, k, grab: wp, prev: 0, snap: snap3d(items), undo: snapshotFolds() };
+}
+// マウスに、つかんだ点がいちばん近づく角度（その前の角度に近い方を選ぶ）
+function axisRotMove(d, q, e) {
+  if (!d.moved && Math.hypot(q.x - d.s.x, q.y - d.s.y) < 3) return;
+  d.moved = true;
+  const sc = (w) => localToViewW(d.view, { x: w[0], y: w[1], z: w[2] });
+  const rot = (deg) => v3add(d.c, v3rotAxis(v3sub(d.grab, d.c), d.k, (deg * Math.PI) / 180));
+  const cost = (deg) => { const s = sc(rot(deg)); return Math.hypot(s.x - q.x, s.y - q.y) + Math.abs(deg - d.prev) * 0.02; };
+  let best = d.prev, bc = cost(best);
+  for (let x = -180; x <= 180; x += 2) { const c = cost(x); if (c < bc) { bc = c; best = x; } }
+  for (let x = best - 2; x <= best + 2; x += 0.1) { const c = cost(x); if (c < bc) { bc = c; best = x; } }
+  const deg = snapFoldDeg(best, e.shiftKey);
+  d.prev = deg;
+  restore3d(d.snap); restoreFolds(d.undo);
+  rotateAboutAxis(d.items, d.c, d.k, (deg * Math.PI) / 180);
+  d.tip = `回転 ${r2(deg)}°（オレンジの辺のまわり）`;
+  render(); updateUI();
+}
 function updateViewsCursor() {
   for (const v of VIEWS) {
     const el = $(v.id), hv = el.dataset.hover;
@@ -1376,6 +1520,7 @@ function updateViewsCursor() {
       : S.spaceDown ? (S.keys.shift ? ROTATE_CURSORS.ne : 'grab')
       : S.tool === 'hand' ? 'grab'
       : S.tool === 'rotView' ? ROTATE_CURSORS.ne
+      : S.tool === 'fold' ? (hv === 'grab' ? 'grab' : 'crosshair')
       : hv === 'grab' ? 'grab' : hv && hv.startsWith('rot-') ? ROTATE3D_CURSORS[hv.slice(4)] : HANDLE_CURSORS[hv]
       || ((S.tool === 'pen' || S.tool === 'eyedropper' || S.tool === 'rotate') && !S.keys.ctrl ? 'crosshair' : displayTool() === 'direct' ? DIRECT_CURSOR : SELECT_CURSOR);   // ダイレクト選択ツールは白い矢印
   }

@@ -70,10 +70,19 @@ function openXfDialog(kind) {
       apply: (v, copy, pv) => { if (!pv) done('move', { dx: v.dx, dy: v.dy }); applyXf('move', { dx: v.dx, dy: v.dy }, copy, null, pv); },
     });
   } else if (kind === 'rotate') {
+    // どの面に平行に回すか：マウスが正面図・側面図にあればその図、なければ前回の選び方（はじめは平面図）
+    const face0 = S.mouseView === 'viewFront' || S.mouseView === 'viewSide' ? S.mouseView : last.face || 'plan';
     openDialog({
       title: '回転',
-      fields: [{ id: 'a', label: '角度', value: last.a || 0, unit: '°（反時計回り）' }],
-      apply: (v, copy, pv) => { if (!pv) done('rotate', v); applyXf('rotate', { ang: (-v.a * Math.PI) / 180 }, copy, origin, pv); },
+      fields: [
+        { id: 'face', type: 'radio', value: face0, options: [['plan', '平面図（床と平行・縦の軸）'], ['viewFront', '正面図（正面と平行・奥行きの軸）'], ['viewSide', '側面図（側面と平行・左右の軸）']] },
+        { id: 'a', label: '角度', value: last.a || 0, unit: '°（その図で見て反時計回り）' },
+      ],
+      apply: (v, copy, pv) => {
+        if (!pv) done('rotate', v);
+        if (v.face === 'viewFront' || v.face === 'viewSide') rotate3dXf(v.face, (v.a * Math.PI) / 180, copy, origin, pv);
+        else applyXf('rotate', { ang: (-v.a * Math.PI) / 180 }, copy, origin, pv);
+      },
     });
   } else if (kind === 'reflect') {
     openDialog({

@@ -30,7 +30,8 @@ const MENUS = {
     ['正面図・側面図', '', toggle3dViews, () => S.show3d], ['平面図を組み立てた形で見る', '', togglePlanFolded, () => S.planFolded],
     ['定規', 'Ctrl+R', toggleRulers, () => S.rulers], ['スマートガイド', 'Ctrl+U', toggleSmart, () => S.smart], '-',
     ['ガイドを表示', 'Ctrl+:', toggleGuides, () => S.showGuides], ['ガイドをロック', 'Ctrl+Alt+:', toggleGuideLock, () => S.guidesLocked], ['ガイドを消去', '', clearGuides], '-',
-    ['グリッドを表示', 'Ctrl+¥', toggleGrid, () => S.grid], ['グリッドにスナップ', 'Ctrl+Shift+¥', toggleSnapGrid, () => S.snapGrid],
+    ['グリッドを表示', 'Ctrl+¥', toggleGrid, () => S.grid], ['グリッドにスナップ', 'Ctrl+Shift+¥', toggleSnapGrid, () => S.snapGrid], '-',
+    ['パネルのタブをばらす（元の並びに）', '', () => { if (typeof resetTabs === 'function') resetTabs(); }],
   ],
 };
 function buildMenu(name) {
@@ -90,19 +91,25 @@ function updateUI() {
   $('inStroke').value = S.stroke || '#000000'; $('inStroke').classList.toggle('none', !S.stroke); $('strokeNone').classList.toggle('on', !S.stroke);
   if (!hasFocus($('inSw'))) $('inSw').value = r2(S.sw);
   $('swUnit').textContent = `mm（${r2(S.sw * PT_PER_MM)}pt）`;   // Illustrator の pt でいくつか
-  const bb = items.length ? Geo.bbox(items) : null;
+  // 何も選んでいなくて、ロックしたものをクリックしていたら、その大きさを見るだけで出す
+  const pk = !items.length && S.peek ? findItem(S.peek) : null;
+  if (!items.length && S.peek && !pk) S.peek = null;
+  const shown = items.length ? items : pk ? leaves([pk.item]) : [], ro = !items.length && !!pk;
+  $('xfLock').hidden = !ro;
+  const bb = shown.length ? Geo.bbox(shown) : null;
   for (const [id, v] of [['inX', bb && bb.x], ['inY', bb && bb.y], ['inW', bb && bb.w], ['inH', bb && bb.h]]) {
     const el = $(id);
-    el.disabled = !bb;
+    el.disabled = !bb; el.readOnly = ro;
     if (!hasFocus(el)) el.value = bb ? r2(v) : '';
   }
   { // Z：底の高さ、高さ：上から下まで（世界の高さ。傾けたものも）
-    const wr = items.length ? worldRange(items) : null;
-    const ez = $('inZ'); ez.disabled = !wr;
+    const wr = shown.length ? worldRange(shown) : null;
+    const ez = $('inZ'); ez.disabled = !wr; ez.readOnly = ro;
     if (!hasFocus(ez)) ez.value = wr ? r2(wr.z0) : '';
-    const ed = $('inD'); ed.disabled = !wr || wr.z1 - wr.z0 < 1e-9;
+    const ed = $('inD'); ed.disabled = !wr || wr.z1 - wr.z0 < 1e-9; ed.readOnly = ro;
     if (!hasFocus(ed)) ed.value = wr ? r2(wr.z1 - wr.z0) : '';
   }
+  if (typeof renderInfo === 'function') renderInfo();
   if (!hasFocus($('inBW'))) $('inBW').value = r2(doc.width);
   if (!hasFocus($('inBH'))) $('inBH').value = r2(doc.height);
   const tops = selectedTops();
@@ -274,6 +281,7 @@ function layerObjClick(e, row) {
   if (e.target.closest('.lock')) { n.locked = !n.locked; cleanSel(); render(); commit(); return; }
   if (e.detail === 2) { startNodeRename(row, n); return; }
   // 選ぶ：見えていて、ロックしていないものだけ（イラレと同じ）
+  if (!isEditable({ ...f, item: n }) && !n.hidden && f.layer.visible && leaves([n]).length) { S.sel.clear(); S.peek = n.id; toast('ロックしているので選べません。変形・情報パネルに大きさだけ出します'); render(); updateUI(); return; }
   if (!isEditable({ ...f, item: n }) || (isGroup(n) && !leaves([n]).length)) { toast(n.hidden || !f.layer.visible ? '隠しているものは選べません（目のボタンで表示してから）' : 'ロックしているものは選べません（鍵のボタンで外してから）'); return; }
   if (e.shiftKey) {
     if (nodeSelState(n) === 2) leaves([n]).forEach((it) => S.sel.delete(it.id));

@@ -145,9 +145,34 @@ function applyXf(kind, prm, copy, origin, preview) {
   S.lastTransform = { kind, prm, copy: !!copy, origin: origin ? P(origin.x, origin.y) : null };
   render(); commit();
 }
+// 正面図・側面図の面に平行に回す（軸は、正面図＝奥行き、側面図＝左右。その図で見て反時計回りが ＋）
+//   中心は選んだものの真ん中。平面図で基準点をクリックしていれば、その図の横の位置はそこ。回したあと、いちばん下の高さは元のまま
+function viewAxis3d(view) {
+  const dd = vcAxes({ yaw: view === 'viewSide' ? 90 : 0, pitch: 0 }).d;   // 回していないときの、その図のこちら向き
+  return [-dd[0], -dd[2], -dd[1]];   // three.js の向き → アプリの座標（正面図・側面図の回転ハンドルと同じ）
+}
+function rotate3dXf(view, ang, copy, origin, preview) {
+  let items = expandFoldComps(selectedItems());
+  if (!items.length) return;
+  if (!canRotate(items)) { if (!preview) toast('回転体・折りたたみの面は、正面図・側面図の向きにはまだ回せません'); return; }
+  if (copy) { duplicateInPlace3d(items); items = expandFoldComps(selectedItems()); }
+  const wr = worldRange(items);
+  if (!wr) return;
+  const c = [(wr.x0 + wr.x1) / 2, (wr.y0 + wr.y1) / 2, (wr.z0 + wr.z1) / 2];
+  if (origin) { if (view === 'viewFront') c[0] = origin.x; else c[1] = origin.y; }
+  const axis = viewAxis3d(view);
+  rotateItemsAxis(items, c, axis, ang);
+  // 床にめり込まないよう、いちばん下の高さは回す前のまま（「選んだ面を上に向ける」と同じ）
+  const wr2 = worldRange(items);
+  if (wr2 && Math.abs(wr2.z0 - wr.z0) > 1e-9) translateWorld(items, [0, 0, wr.z0 - wr2.z0]);
+  if (preview) { render(); return; }
+  S.lastTransform = { kind: 'rotate3d', prm: { view, ang }, copy: !!copy, origin: origin ? P(origin.x, origin.y) : null };
+  render(); commit();
+}
 function transformAgain() {
   const t = S.lastTransform;
   if (!t || !S.sel.size) return;
+  if (t.kind === 'rotate3d') { rotate3dXf(t.prm.view, t.prm.ang, t.copy, t.origin); return; }
   // 正面図・側面図で動かしたもの：3D で同じだけ動かす（高さも）。折った箱は箱ごと
   if (t.kind === 'move3d') {
     const items = expandFoldComps(selectedItems());
