@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>イラレCAD</title>
-<link rel="stylesheet" href="style.css?v=114">
+<link rel="stylesheet" href="style.css?v=118">
 </head>
 <body>
 <header id="topbar">
@@ -105,7 +105,7 @@
       <label>W</label><input type="number" id="inW" step="any">
       <label>H</label><input type="number" id="inH" step="any">
       <label title="選んだものの底の高さ（床から・mm）。数字を入れると、その高さへ上下に動く">Z</label><input type="number" id="inZ" step="any" title="選んだものの底の高さ（床から・mm）。数字を入れると、その高さへ上下に動く">
-      <label title="選んだものの上から下までの高さ（mm）">高さ</label><input type="number" id="inD" step="any" disabled title="選んだものの上から下までの高さ（mm）。変えるのは「3D 押し出し」の高さで">
+      <label title="選んだものの上から下までの高さ（mm）">高さ</label><input type="number" id="inD" step="any" min="0" title="選んだものの上から下までの高さ（mm）。数字を入れると、底の高さはそのままで縦に伸び縮み（10+15 のような式も）">
     </div>
   </section>
   <section id="layerSec">
@@ -303,54 +303,54 @@
   ui     … マウス・キーボード・パネル・ダイアログ
   io     … ファイルとクリップボード
 -->
-<script src="js/vendor/paper-core.min.js?v=114"></script>
-<script src="js/vendor/clipper.js?v=114"></script>
-<script src="js/vendor/three.min.js?v=114"></script>
-<script src="js/core/geom.js?v=114"></script>
-<script src="js/core/curvelen.js?v=114"></script>
-<script src="js/core/config.js?v=114"></script>
-<script src="js/core/plane.js?v=114"></script>
-<script src="js/core/state.js?v=114"></script>
-<script src="js/core/document.js?v=114"></script>
-<script src="js/core/selection.js?v=114"></script>
-<script src="js/core/history.js?v=114"></script>
-<script src="js/core/prefs.js?v=114"></script>
-<script src="js/core/snap.js?v=114"></script>
-<script src="js/core/pathfinder.js?v=114"></script>
-<script src="js/core/offset.js?v=114"></script>
-<script src="js/core/solids.js?v=114"></script>
-<script src="js/core/loft.js?v=114"></script>
-<script src="js/core/fold.js?v=114"></script>
-<script src="js/core/drawing.js?v=114"></script>
-<script src="js/core/images.js?v=114"></script>
-<script src="js/io/svgio.js?v=114"></script>
-<script src="js/render/view.js?v=114"></script>
-<script src="js/render/hittest.js?v=114"></script>
-<script src="js/render/views3d.js?v=114"></script>
-<script src="js/render/viewcube.js?v=114"></script>
-<script src="js/core/edit.js?v=114"></script>
-<script src="js/tools/drag.js?v=114"></script>
-<script src="js/tools/transform.js?v=114"></script>
-<script src="js/tools/shapes.js?v=114"></script>
-<script src="js/tools/tools.js?v=114"></script>
-<script src="js/tools/plan3d.js?v=114"></script>
-<script src="js/tools/dim.js?v=114"></script>
-<script src="js/core/revolve.js?v=114"></script>
-<script src="js/core/thicken.js?v=114"></script>
-<script src="js/ui/dialogs.js?v=114"></script>
-<script src="js/ui/mouse.js?v=114"></script>
-<script src="js/ui/keyboard.js?v=114"></script>
-<script src="js/io/clipboard.js?v=114"></script>
-<script src="js/io/files.js?v=114"></script>
-<script src="js/io/stl.js?v=114"></script>
-<script src="js/io/aiio.js?v=114"></script>
-<script src="js/io/aichat.js?v=114"></script>
-<script src="js/io/place.js?v=114"></script>
-<script src="js/ui/panels.js?v=114"></script>
-<script src="js/ui/help.js?v=114"></script>
-<script src="js/ui/panelwin.js?v=114"></script>
-<script src="js/ui/split.js?v=114"></script>
-<script src="js/app.js?v=114"></script>
-<script src="js/dev/tests.js?v=114"></script>
+<script src="js/vendor/paper-core.min.js?v=118"></script>
+<script src="js/vendor/clipper.js?v=118"></script>
+<script src="js/vendor/three.min.js?v=118"></script>
+<script src="js/core/geom.js?v=118"></script>
+<script src="js/core/curvelen.js?v=118"></script>
+<script src="js/core/config.js?v=118"></script>
+<script src="js/core/plane.js?v=118"></script>
+<script src="js/core/state.js?v=118"></script>
+<script src="js/core/document.js?v=118"></script>
+<script src="js/core/selection.js?v=118"></script>
+<script src="js/core/history.js?v=118"></script>
+<script src="js/core/prefs.js?v=118"></script>
+<script src="js/core/snap.js?v=118"></script>
+<script src="js/core/pathfinder.js?v=118"></script>
+<script src="js/core/offset.js?v=118"></script>
+<script src="js/core/solids.js?v=118"></script>
+<script src="js/core/loft.js?v=118"></script>
+<script src="js/core/fold.js?v=118"></script>
+<script src="js/core/drawing.js?v=118"></script>
+<script src="js/core/images.js?v=118"></script>
+<script src="js/io/svgio.js?v=118"></script>
+<script src="js/render/view.js?v=118"></script>
+<script src="js/render/hittest.js?v=118"></script>
+<script src="js/render/views3d.js?v=118"></script>
+<script src="js/render/viewcube.js?v=118"></script>
+<script src="js/core/edit.js?v=118"></script>
+<script src="js/tools/drag.js?v=118"></script>
+<script src="js/tools/transform.js?v=118"></script>
+<script src="js/tools/shapes.js?v=118"></script>
+<script src="js/tools/tools.js?v=118"></script>
+<script src="js/tools/plan3d.js?v=118"></script>
+<script src="js/tools/dim.js?v=118"></script>
+<script src="js/core/revolve.js?v=118"></script>
+<script src="js/core/thicken.js?v=118"></script>
+<script src="js/ui/dialogs.js?v=118"></script>
+<script src="js/ui/mouse.js?v=118"></script>
+<script src="js/ui/keyboard.js?v=118"></script>
+<script src="js/io/clipboard.js?v=118"></script>
+<script src="js/io/files.js?v=118"></script>
+<script src="js/io/stl.js?v=118"></script>
+<script src="js/io/aiio.js?v=118"></script>
+<script src="js/io/aichat.js?v=118"></script>
+<script src="js/io/place.js?v=118"></script>
+<script src="js/ui/panels.js?v=118"></script>
+<script src="js/ui/help.js?v=118"></script>
+<script src="js/ui/panelwin.js?v=118"></script>
+<script src="js/ui/split.js?v=118"></script>
+<script src="js/app.js?v=118"></script>
+<script src="js/dev/tests.js?v=118"></script>
 </body>
 </html>

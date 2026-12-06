@@ -13,6 +13,49 @@ const $ = (id) => {
 const hasFocus = (el) => !!el && el.ownerDocument.activeElement === el;
 // アプリの窓と、パネルの別窓の全部から探す
 const qsaAll = (sel) => { const out = [...document.querySelectorAll(sel)]; for (const w of PANEL_WINS) { try { out.push(...w.document.querySelectorAll(sel)); } catch (_) {} } return out; };
+
+// 数値の欄で計算式を使う（例：10+15 → 25、(20-4)/2 → 8、全角の数字・＋・×・÷ も読む）
+// 式でなければ NaN。四則と（ ）だけで、eval は使わない
+function calcExpr(str) {
+  const s = String(str == null ? '' : str)
+    .replace(/[０-９．＋－（）]/g, (c) => String.fromCharCode(c.charCodeAt(0) - 0xFEE0))
+    .replace(/[×＊]/g, '*').replace(/[÷／]/g, '/').replace(/[−ー‐]/g, '-').replace(/[,，\s]/g, '');
+  let i = 0;
+  const num = () => {
+    const m = /^(\d+\.?\d*|\.\d+)(e[+-]?\d+)?/i.exec(s.slice(i));
+    if (!m) throw 0;
+    i += m[0].length; return parseFloat(m[0]);
+  };
+  const atom = () => {
+    if (s[i] === '+') { i++; return atom(); }
+    if (s[i] === '-') { i++; return -atom(); }
+    if (s[i] === '(') { i++; const v = sum(); if (s[i] !== ')') throw 0; i++; return v; }
+    return num();
+  };
+  const prod = () => { let v = atom(); while (s[i] === '*' || s[i] === '/') { const o = s[i++], b = atom(); v = o === '*' ? v * b : v / b; } return v; };
+  const sum = () => { let v = prod(); while (s[i] === '+' || s[i] === '-') { const o = s[i++], b = prod(); v = o === '+' ? v + b : v - b; } return v; };
+  try { const v = sum(); return i === s.length && isFinite(v) ? v : NaN; } catch (_) { return NaN; }
+}
+// 数字の欄を「式が書ける欄」にする：文字の欄にして、確定（change）のとき式を計算した数字に置き換える
+// 置き換えは、ほかの change の処理より先（capture）。↑↓で step ずつ増減（Shift で 10 倍）
+function calcInput(el) {
+  if (el.dataset.calc) return;
+  el.dataset.calc = '1';
+  const step = parseFloat(el.step) || 1;
+  el.type = 'text'; el.inputMode = 'decimal'; el.autocomplete = 'off'; el.spellcheck = false;
+  const fix = () => { const v = calcExpr(el.value); if (isFinite(v) && String(v) !== el.value.trim()) el.value = String(Math.round(v * 1e6) / 1e6); };
+  el.addEventListener('change', fix, true);
+  el.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter') fix();
+    if (e.key !== 'ArrowUp' && e.key !== 'ArrowDown') return;
+    e.preventDefault();
+    const v0 = calcExpr(el.value), d = (e.key === 'ArrowUp' ? 1 : -1) * step * (e.shiftKey ? 10 : 1);
+    el.value = String(Math.round(((isFinite(v0) ? v0 : 0) + d) * 1e6) / 1e6);
+    el.dispatchEvent(new Event('input', { bubbles: true })); el.dispatchEvent(new Event('change', { bubbles: true }));
+  });
+}
+document.querySelectorAll('input[type=number]').forEach(calcInput);
+
 const stage = $('stage'), world = $('world'), board = $('board'), boardEdge = $('boardEdge');
 const gridG = $('grid'), art = $('art'), overlay = $('overlay');
 const key = (s, i) => s + ',' + i;

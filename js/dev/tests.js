@@ -887,6 +887,46 @@
       const ok3 = !!document.getElementById('inX') && sec.nextElementSibling === next && PANEL_WINS.size === 0;
       return ok1 && ok2 && ok3;
     }],
+    ['数値の欄で計算式：10+15 → 25、(20-4)/2・全角・× を読む、式でなければ NaN', () => {
+      const ok1 = calcExpr('10+15') === 25 && calcExpr('(20-4)/2') === 8 && calcExpr('２×３＋１') === 7
+        && calcExpr('-5') === -5 && calcExpr(' 1.5 * 2 ') === 3 && calcExpr('2+3*4') === 14;
+      const ok2 = isNaN(calcExpr('10+')) && isNaN(calcExpr('abc')) && isNaN(calcExpr('1/0')) && isNaN(calcExpr(''));
+      return ok1 && ok2;
+    }],
+    ['変形パネルの W に「10+15」→ 幅 25mm', () => {
+      useDoc([sq('a', 0, 0, 100, 60)]);
+      S.sel.clear(); selItem(F('a'), true); updateUI();
+      const el = $('inW');
+      el.value = '10+15'; el.dispatchEvent(new Event('change'));
+      const b = Geo.bbox([F('a')]);
+      return el.dataset.calc === '1' && el.type === 'text' && near(b.w, 25);
+    }],
+    ['正面図で動かすと、床に強めに吸着（12px 離れていても）・ほかの箱の端に吸着（Ctrl で吸着しない）', () => {
+      useDoc([sq('a', 0, 0, 50, 40, { x3d: { z0: 0, h: 20 } }), sq('b', 100, 0, 50, 40, { x3d: { z0: 30, h: 20 } })]);
+      S.sel.clear(); selItem(F('b'), true); renderViews();
+      const sc = vScale('viewFront'), sg = hSign('viewFront'), E = { shiftKey: false, altKey: false, ctrlKey: false };
+      const s0 = P(200, 200);
+      // 床まで 30mm 下げたいところを、12px 手前（上）で止める → 床に吸着
+      const d = startViewXf('viewFront', 'move', null, s0);
+      moveViewXf(d, P(s0.x, s0.y + 30 * sc - 12), E);
+      const ok1 = near(F('b').x3d.z0, 0) && d.snapZ === 0;
+      // 横：b の左の端（100）を a の右の端（50）の 5px 手前まで → 50 に吸着
+      const d2 = startViewXf('viewFront', 'move', null, s0);
+      moveViewXf(d2, P(s0.x - (50 * sc - 5) * sg, s0.y), E);
+      const ok2 = near(Geo.bbox([F('b')]).x, 50) && near(d2.snapH, 50);
+      // Ctrl なら吸着しない
+      moveViewXf(d2, P(s0.x - (50 * sc - 5) * sg, s0.y), { ...E, ctrlKey: true });
+      const ok3 = !near(Geo.bbox([F('b')]).x, 50, 0.01);
+      return ok1 && ok2 && ok3;
+    }],
+    ['変形パネルの高さ：底 5・高さ 40 の箱に「80」→ 底はそのままで高さ 80（幅・奥行きはそのまま）', () => {
+      useDoc([sq('a', 0, 0, 100, 60, { x3d: { z0: 5, h: 40 } })]);
+      S.sel.clear(); selItem(F('a'), true); updateUI();
+      const ok0 = !$('inD').disabled && +$('inD').value === 40;
+      $('inD').value = '80'; $('inD').dispatchEvent(new Event('change'));
+      const wr = worldRange([F('a')]);
+      return ok0 && near(wr.z0, 5) && near(wr.z1, 85) && near(wr.x1 - wr.x0, 100) && near(wr.y1 - wr.y0, 60) && flatOnFloor(F('a'));
+    }],
   ];
 
   function run() {

@@ -441,7 +441,8 @@ function zoomView3d(id, x, y, nk) {
 //   取っ手をドラッグ：伸び縮み（横＝幅・奥行き、縦＝高さ）。Alt で中心から、Shift で縦横比をそのまま（角の取っ手）
 //   平らなパスの上の取っ手を引き上げると、押し出しになる
 // 回して見ている図では、選ぶだけ
-const SNAP_PX = 6;      // ほかの立体の高さに吸着する距離
+const SNAP_PX = 8;      // ほかの立体・面・線の端に吸着する距離（画面の px）
+const SNAP_FLOOR_PX = 16;   // 床（地平・高さ 0）は強めに吸着する
 const editable = (id) => !isRotated(id);
 // 画面の右へ 1px 動いたときの、平面図での動き（正面図＝x の +、側面図＝y の −。手前が左）
 const hAxis = (id) => (id === 'viewFront' ? 'x' : 'y');
@@ -560,7 +561,7 @@ function viewFoldSvg(id) {
 }
 function drawViewBox(id) {
   const svg = V3.views[id].box.querySelector('.vover');
-  const nodes = viewNodesSvg(id) + viewFoldSvg(id) + (typeof thickArrowSvg === 'function' ? thickArrowSvg(id) : '')   // 面の厚みの緑の矢印
+  const nodes = snapGuideSvg(id) + viewNodesSvg(id) + viewFoldSvg(id) + (typeof thickArrowSvg === 'function' ? thickArrowSvg(id) : '')   // 面の厚みの緑の矢印
     + (displayTool() === 'direct' && !S.hideEdges ? topNodesSvgFrom(viewTopHits(id)) : '');   // 上の面のアンカー（丸）
   const b = !NODE_TOOLS.has(displayTool()) && !S.drawing ? viewBox(id) : null;   // ペンなどでは枠を出さない（イラレと同じ）
   if (!b || S.hideEdges) { svg.innerHTML = nodes; return; }
@@ -854,19 +855,60 @@ function rotateViewXf(d, q, e) {
   render(); updateUI();
 }
 
-// 吸着する高さ：ほかの立体の上と下、床（0）
-function snapHeights(exclude) {
-  const hs = [0];
-  for (const it of visibleSolids()) if (!exclude.has(it.id) && flatOnFloor(it)) { const x = extrudeOf(it); if (x) hs.push(x.z0, x.z0 + x.h); }
-  return hs;
+// 吸着する先：ほかのもの（立体・面・線。立てた・傾けたものも）の上下・左右・前後の端と、床（高さ 0）
+function snapTargets(exclude) {
+  const xs = [], ys = [], zs = [0];
+  for (const it of modelLeaves()) {
+    if (exclude.has(it.id) || it.img) continue;
+    const r = worldRange([it]); if (!r) continue;
+    xs.push(r.x0, r.x1); ys.push(r.y0, r.y1); zs.push(r.z0, r.z1);
+  }
+  return { xs, ys, zs };
+}
+// 正面図・側面図で動かすときの吸着の先を、ドラッグの d に入れる
+function setSnaps(d, items, id) {
+  const t = snapTargets(new Set(items.map((it) => it.id)));
+  d.snaps = t.zs; d.snapsH = hAxis(id) === 'x' ? t.xs : t.ys;
+  return d;
 }
 function snapZ(d, edges, dz, e) {
   d.snapZ = null;
-  if (e.ctrlKey) return dz;   // Ctrl で吸着しない
-  let best = null, bd = SNAP_PX / vScale(d.view);
-  for (const base of edges) for (const z of d.snaps) { const diff = z - (base + dz); if (Math.abs(diff) < bd) { bd = Math.abs(diff); best = { diff, z }; } }
+  if (e.ctrlKey || !d.snaps) return dz;   // Ctrl で吸着しない
+  const sc = vScale(d.view);
+  let best = null, bd = Infinity;
+  // 床は遠くからでも吸着し、ほかの端と同じくらい近ければ床を選ぶ
+  for (const base of edges) for (const z of d.snaps) {
+    const diff = z - (base + dz), floor = z === 0, tol = (floor ? SNAP_FLOOR_PX : SNAP_PX) / sc, score = Math.abs(diff) * (floor ? 0.5 : 1);
+    if (Math.abs(diff) < tol && score < bd) { bd = score; best = { diff, z }; }
+  }
   if (best) { d.snapZ = best.z; return dz + best.diff; }
   return dz;
+}
+// 横（正面図＝x、側面図＝y）：選んだものの左右の端を、ほかのものの左右の端に
+function snapH(d, edges, du, e) {
+  d.snapH = null;
+  if (e.ctrlKey || !d.snapsH) return du;
+  let best = null, bd = SNAP_PX / vScale(d.view);
+  for (const base of edges) for (const u of d.snapsH) { const diff = u - (base + du); if (Math.abs(diff) < bd) { bd = Math.abs(diff); best = { diff, u }; } }
+  if (best) { d.snapH = best.u; return du + best.diff; }
+  return du;
+}
+// 吸着の目印：吸着した高さ・横の位置に、図いっぱいの線（床は太め）
+const snapTipText = (d) => (d.snapZ === 0 ? '　（床に吸着）' : d.snapZ != null || d.snapH != null ? '　（吸着）' : '');
+function snapGuideSvg(id) {
+  const d = S.drag;
+  if (!d || d.type !== 'vxf' || d.view !== id || !d.moved) return '';
+  const r = V3.views[id].box.getBoundingClientRect(), ax = hAxis(id);
+  let h = '';
+  if (d.snapZ != null) {
+    const y = localToViewW(id, { x: 0, y: 0, z: d.snapZ }).y, fl = d.snapZ === 0;
+    h += `<line x1="0" y1="${y}" x2="${r.width}" y2="${y}" stroke="#ff3cc8" stroke-width="${fl ? 2 : 1}"/>`;
+  }
+  if (d.snapH != null) {
+    const x = localToViewW(id, ax === 'x' ? { x: d.snapH, y: 0, z: 0 } : { x: 0, y: d.snapH, z: 0 }).x;
+    h += `<line x1="${x}" y1="0" x2="${x}" y2="${r.height}" stroke="#ff3cc8" stroke-width="1"/>`;
+  }
+  return h;
 }
 function startViewXf(id, kind, handle, q) {
   const sr = selRange();
@@ -875,8 +917,9 @@ function startViewXf(id, kind, handle, q) {
   // 折った箱・正面や側面に描いたパスを含むとき、または回して見ているときは、3D でそのまま平行移動
   if (kind === 'move' && (!sr.planar || !editable(id))) {
     const items = sr.items;
-    return { type: 'vxf', kind: 'move3d', view: id, s: q, sr, moved: false, rot: !editable(id), zRef: sr.zMin,
+    const d = { type: 'vxf', kind: 'move3d', view: id, s: q, sr, moved: false, rot: !editable(id), zRef: sr.zMin,
       snap: new Map(items.map((it) => [it.id, clone({ subs: it.subs, plane: it.plane || null, fold: it.fold || null, x3d: it.x3d || null })])) };
+    return d.rot ? d : setSnaps(d, items, id);
   }
   if (!editable(id)) return null;
   // 傾いた立体（正面・側面に描いたパスも）の伸び縮み：3D で、置き方（plane）と形・高さを変える
@@ -887,13 +930,13 @@ function startViewXf(id, kind, handle, q) {
   }
   const vb = viewBox(id);
   V3.arrowActive = handle === 'n' && vb && vb.arrow ? id : null;   // 矢印を引いている間は、立体の上に矢印を出したまま
-  return {
+  const d = {
     type: 'vxf', kind, handle, view: id, s: q, sr, moved: false,
     subs: Object.assign(new Map(sr.items.map((it) => [it.id, clone(it.subs)])), { revs: new Map(sr.items.filter((it) => it.rev).map((it) => [it.id, clone(it.rev)])) }),   // 箱ごと動かすこともあるので、選んだものだけでなく対象全部（回転体の軸も）
     x3d: new Map(sr.items.map((it) => [it.id, it.x3d ? { ...it.x3d } : null])),
     ft: new Map(sr.items.map((it) => [it.id, it.fold && it.fold.t > 0 ? it.fold.t : 0])),   // 板の厚み
-    snaps: snapHeights(new Set(sr.items.map((it) => it.id))),
   };
+  return setSnaps(d, sr.items, id);
 }
 // 図の画面の点 → 高さ z の水平面の上の 3D の点（回して見ている図で、床と平行に動かすため）
 function viewToFloor(id, q, z) {
@@ -949,12 +992,15 @@ function moveViewXf3d(d, q, e) {
   } else {
     let dx = q.x - d.s.x, dy = q.y - d.s.y;
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-    const sc = vScale(d.view), h = (dx / sc) * hSign(d.view), dz = -dy / sc;
-    w = hAxis(d.view) === 'x' ? [h, 0, dz] : [0, h, dz];
+    const sc = vScale(d.view), { bb, zMin, zMax } = d.sr, ax = hAxis(d.view);
+    let h = (dx / sc) * hSign(d.view), dz = -dy / sc;
+    if (dx) h = snapH(d, ax === 'x' ? [bb.x, bb.x + bb.w] : [bb.y, bb.y + bb.h], h, e); else d.snapH = null;
+    if (dy) dz = snapZ(d, [zMin, zMax], dz, e); else d.snapZ = null;
+    w = ax === 'x' ? [h, 0, dz] : [0, h, dz];
   }
   translateWorld(d.sr.items, w);
   d.w = w;
-  d.tip = (d.dup ? 'コピー　' : '') + `横 ${r2(w[0])}　奥行き ${r2(w[1])}　高さ ${r2(w[2])} mm`;
+  d.tip = (d.dup ? 'コピー　' : '') + `横 ${r2(w[0])}　奥行き ${r2(w[1])}　高さ ${r2(w[2])} mm` + snapTipText(d);
   render(); updateUI();
 }
 function moveViewXf(d, q, e) {
@@ -974,11 +1020,12 @@ function moveViewXf(d, q, e) {
   let tip = '';
   if (d.kind === 'move') {
     if (e.shiftKey) { if (Math.abs(dx) > Math.abs(dy)) dy = 0; else dx = 0; }
-    const du = (dx / sc) * sg;                 // 平面図での動き（その図の横の向き）
+    let du = (dx / sc) * sg;                 // 平面図での動き（その図の横の向き）
+    du = dx ? snapH(d, ax === 'x' ? [bb.x, bb.x + bb.w] : [bb.y, bb.y + bb.h], du, e) : (d.snapH = null, du);
     let dz = -dy / sc;
     const solids = items.filter((it) => d.x3d.get(it.id));
     if (solids.length && dz) dz = snapZ(d, [zMin, zMax], dz, e);
-    else dz = solids.length ? dz : 0;
+    else { d.snapZ = null; dz = solids.length ? dz : 0; }
     const f = ax === 'x' ? (p) => P(p.x + du, p.y) : (p) => P(p.x, p.y + du);
     items.forEach((it) => mapItem(it, f));
     for (const it of solids) it.x3d.z0 += dz;
@@ -1042,7 +1089,7 @@ function moveViewXf(d, q, e) {
     const w = ax === 'x' ? nr.bb.w : nr.bb.h;
     tip = `${ax === 'x' ? '幅' : '奥行き'} ${r2(w)} mm　高さ ${r2(nr.zMax - nr.zMin)} mm`;
   }
-  d.tip = tip + (d.snapZ != null ? '　（吸着）' : '');
+  d.tip = tip + snapTipText(d);
   render(); updateUI();
 }
 // 板の厚みを、ドラッグを始めたときの値に戻す（つながった面全部。押し出しの矢印で厚みを付けたときも）

@@ -100,7 +100,8 @@ function updateUI() {
     const wr = items.length ? worldRange(items) : null;
     const ez = $('inZ'); ez.disabled = !wr;
     if (!hasFocus(ez)) ez.value = wr ? r2(wr.z0) : '';
-    $('inD').value = wr ? r2(wr.z1 - wr.z0) : '';
+    const ed = $('inD'); ed.disabled = !wr || wr.z1 - wr.z0 < 1e-9;
+    if (!hasFocus(ed)) ed.value = wr ? r2(wr.z1 - wr.z0) : '';
   }
   if (!hasFocus($('inBW'))) $('inBW').value = r2(doc.width);
   if (!hasFocus($('inBH'))) $('inBH').value = r2(doc.height);
@@ -387,6 +388,20 @@ $('inZ').addEventListener('change', () => {
   const wr = worldRange(items);
   if (!wr || Math.abs(v - wr.z0) < 1e-9) { updateUI(); return; }
   translateWorld(items, [0, 0, v - wr.z0]);
+  render(); commit();
+});
+// 高さ：上から下までの大きさを、その数字になるよう縦に伸び縮み（底の高さはそのまま。正面図の取っ手と同じ計算）
+//   傾けた立体で縦だけ伸ばすと形がゆがむときは、縦横同じ比率（底の真ん中を中心に）
+$('inD').addEventListener('change', () => {
+  const items = expandFoldComps(selectedItems()), v = parseFloat($('inD').value);
+  const wr = items.length ? worldRange(items) : null;
+  if (!wr || !(v > 0) || wr.z1 - wr.z0 < 1e-9) { updateUI(); return; }
+  const k = v / (wr.z1 - wr.z0);
+  if (Math.abs(k - 1) < 1e-9) { updateUI(); return; }
+  if (!canRotate(items)) { toast('折りたたみの面・回転体は、高さの数字ではまだ変えられません（正面図・側面図の取っ手か、3D 押し出し・回転体の欄で）'); updateUI(); return; }
+  const ch = chooseScale(items, [1, 1, k], k, [0, 0, 1]);
+  scaleItems3d(items, [(wr.x0 + wr.x1) / 2, (wr.y0 + wr.y1) / 2, wr.z0], ch.L);
+  if (ch.same) toast('傾いているので、縦横同じ比率で伸び縮みしました');
   render(); commit();
 });
 $('inExH').addEventListener('change', () => { const v = parseFloat($('inExH').value); if (v > 0) setExtrude(v, undefined); else updateUI(); });

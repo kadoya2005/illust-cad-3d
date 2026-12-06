@@ -15,19 +15,20 @@ function openDialog({ title, fields, apply, copy = true, preview = true }) {
     }
   }
   $('dlgBody').innerHTML = h;
+  $('dlgBody').querySelectorAll('input[type=number]').forEach(calcInput);
   $('dlgCopy').hidden = !copy;
   $('dlgPreview').parentElement.hidden = !preview;
   $('dlgPreview').checked = false;
   dlg = { fields, apply, snap: JSON.stringify(doc), sel: new Map([...S.sel].map(([k, v]) => [k, new Set(v)])) };
   $('dialog').hidden = false;
-  const first = $('dlgBody').querySelector('input[type=number]');
+  const first = $('dlgBody').querySelector('input[data-calc]');
   if (first) { first.focus(); first.select(); }
 }
 function dlgValues() {
   const v = {};
   for (const f of dlg.fields) {
     if (f.type === 'radio') { const r = $('dlgBody').querySelector(`input[name="dlg_${f.id}"]:checked`); v[f.id] = r ? r.value : f.value; }
-    else v[f.id] = parseFloat($('dlg_' + f.id).value) || 0;
+    else { const t = $('dlg_' + f.id).value, x = calcExpr(t); v[f.id] = (isFinite(x) ? x : parseFloat(t)) || 0; }
   }
   return v;
 }
